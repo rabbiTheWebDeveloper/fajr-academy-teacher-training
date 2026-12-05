@@ -22,7 +22,7 @@
     "jspdf-autotable": "^5.0.9",
     "lucide-react": "^1.66.0",
     "mongodb": "^7.8.0",
-    "mongoose": "^9.11.4",
+    "mongoose": "^9.12.2",
     "multer": "^2.5.0",
     "next": "16.4.3",
     "nodemailer": "^10.3.1",
