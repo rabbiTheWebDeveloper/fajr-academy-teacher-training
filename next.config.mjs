@@ -1,5 +1,8 @@
 /** @type {import('next').NextConfig} */
 const nextConfig = {
+  // Coolify builds with BUILD_STANDALONE=true and starts `node .next/standalone/server.js`: only the files the
+  // server really needs are loaded, so each container uses less memory. Unset, the build is unchanged (`next start`).
+  ...(process.env.BUILD_STANDALONE === "true" ? { output: "standalone" } : {}),
   async headers() {
     return [
       {
