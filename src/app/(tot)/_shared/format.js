@@ -11,13 +11,13 @@ export const toBn = (value) => String(value ?? "").replace(/\d/g, (d) => BN_DIGI
 /** "০১২" → "012" */
 export const fromBnDigits = (value) => String(value ?? "").replace(/[০-৯]/g, (d) => String(BN_DIGITS.indexOf(d)));
 
-/** ৳ ১,০০০ (BDT) or "১,০০০ USD" for other currencies. */
+/** ৳১,০০০ (BDT) or "১,০০০ USD" for other currencies. */
 export function formatAmount(amount, currency = "BDT") {
   const n = Number(amount);
   if (!Number.isFinite(n)) return "—";
   // en-IN grouping (১,০০,০০০) + Bengali digits: identical on the server and in every browser.
   const num = toBn(n.toLocaleString("en-IN", { maximumFractionDigits: 2 }));
-  return !currency || currency === "BDT" ? `৳ ${num}` : `${num} ${currency}`;
+  return !currency || currency === "BDT" ? `৳${num}` : `${num} ${currency}`;
 }
 
 const BN_MONTH_NAMES = ["জানুয়ারি", "ফেব্রুয়ারি", "মার্চ", "এপ্রিল", "মে", "জুন", "জুলাই", "আগস্ট", "সেপ্টেম্বর", "অক্টোবর", "নভেম্বর", "ডিসেম্বর"];
@@ -38,6 +38,9 @@ function dhakaParts(value) {
   };
 }
 
+/** রাত / ভোর / সকাল / দুপুর / বিকাল / সন্ধ্যা for an hour 0–23. */
+export const dayPart = (h) => (h < 4 ? "রাত" : h < 6 ? "ভোর" : h < 12 ? "সকাল" : h < 15 ? "দুপুর" : h < 18 ? "বিকাল" : h < 20 ? "সন্ধ্যা" : "রাত");
+
 /**
  * Bengali date (optionally with time) in Bangladesh time. Built by hand instead of
  * toLocaleString so the server render and the browser hydrate to the same text.
@@ -47,8 +50,7 @@ export function formatDate(value, { time = false } = {}) {
   if (!p) return value ? String(value) : "";
   const date = `${toBn(p.day)} ${BN_MONTH_NAMES[p.month]} ${toBn(p.year)}`;
   if (!time) return date;
-  const h = p.hours % 12 || 12;
-  return `${date}, ${toBn(h)}:${toBn(String(p.minutes).padStart(2, "0"))} ${p.hours < 12 ? "AM" : "PM"}`;
+  return `${date}, ${dayPart(p.hours)} ${toBn(p.hours % 12 || 12)}:${toBn(String(p.minutes).padStart(2, "0"))}`;
 }
 
 /** "20 October 2026" (Bangladesh time) for English text such as certificates. */
@@ -57,56 +59,49 @@ export function formatDateEn(value) {
   return p ? `${p.day} ${EN_MONTH_NAMES[p.month]} ${p.year}` : "";
 }
 
-/* ------------------------------------------------------------------ */
-/* Tones (Tailwind classes kept as full literals so they are compiled) */
-/* ------------------------------------------------------------------ */
-
-export const TONE_BADGE = {
-  emerald: "bg-emerald-500/20 text-emerald-300 border-emerald-500/40",
-  gold: "bg-[#C59B27]/20 text-[#D4AF37] border-[#C59B27]/40",
-  amber: "bg-amber-500/20 text-amber-300 border-amber-500/40",
-  rose: "bg-rose-500/20 text-rose-300 border-rose-500/40",
-  sky: "bg-sky-500/20 text-sky-300 border-sky-500/40",
-  slate: "bg-slate-700/40 text-slate-300 border-slate-600/50",
-};
-
 /* ------------------------------ Payments ------------------------------ */
 
+/** status → [text, chip tone] */
 export const PAYMENT_STATUS = {
-  VALID: { label: "পরিশোধিত", en: "PAID", tone: "emerald" },
-  PENDING: { label: "অপেক্ষমাণ / যাচাই চলছে", en: "PENDING", tone: "amber" },
-  FAILED: { label: "ব্যর্থ", en: "FAILED", tone: "rose" },
-  CANCELLED: { label: "বাতিলকৃত", en: "CANCELLED", tone: "rose" },
-  UNATTEMPTED: { label: "পেমেন্ট করা হয়নি", en: "UNATTEMPTED", tone: "slate" },
-  EXPIRED: { label: "মেয়াদোত্তীর্ণ", en: "EXPIRED", tone: "slate" },
-  INVALID: { label: "যাচাইয়ে ব্যর্থ", en: "INVALID", tone: "rose" },
-  REFUNDED: { label: "টাকা ফেরত দেওয়া হয়েছে", en: "REFUNDED", tone: "sky" },
+  VALID: ["সফল", "g"],
+  PENDING: ["যাচাই হচ্ছে", "a"],
+  FAILED: ["ব্যর্থ", "r"],
+  CANCELLED: ["বাতিল", ""],
+  UNATTEMPTED: ["পেমেন্ট হয়নি", ""],
+  EXPIRED: ["মেয়াদ শেষ", ""],
+  INVALID: ["যাচাইয়ে মেলেনি", "r"],
+  REFUNDED: ["টাকা ফেরত", "b"],
 };
 
-export function paymentStatusInfo(status) {
-  const key = String(status || "").toUpperCase();
-  return PAYMENT_STATUS[key] || { label: status || "অজানা", en: key || "UNKNOWN", tone: "slate" };
-}
+export const paymentStatusInfo = (status) => PAYMENT_STATUS[String(status || "").toUpperCase()] || [status || "অজানা", ""];
 
 /** Payment attempts that can simply be retried from the checkout page. */
 export const RETRYABLE_PAYMENT = ["FAILED", "CANCELLED", "UNATTEMPTED", "EXPIRED", "INVALID"];
 
 export const PAYMENT_PURPOSE = {
-  registration: "রেজিস্ট্রেশন ও কোর্স ফি",
-  "course-purchase": "নতুন কোর্স ক্রয়",
-  manual: "ম্যানুয়াল পেমেন্ট (অফিস কর্তৃক রেকর্ডকৃত)",
+  registration: "কোর্স ফি",
+  "course-purchase": "নতুন কোর্স",
+  manual: "অফিসে জমা দেওয়া ফি",
 };
 
-export const ACCOUNT_PAYMENT_STATUS = {
-  paid: { label: "পরিশোধিত ও সক্রিয়", tone: "emerald" },
-  free: { label: "ফ্রি এনরোলমেন্ট (সক্রিয়)", tone: "emerald" },
-  pending: { label: "পেমেন্ট বাকি", tone: "amber" },
-  failed: { label: "পেমেন্ট ব্যর্থ হয়েছে", tone: "rose" },
-};
+const METHODS = [
+  [/bkash/i, "বিকাশ"],
+  [/nagad/i, "নগদ"],
+  [/rocket|dbbl.?mobile/i, "রকেট"],
+  [/upay/i, "উপায়"],
+  [/visa/i, "ভিসা কার্ড"],
+  [/master/i, "মাস্টারকার্ড"],
+  [/amex|american/i, "অ্যামেক্স কার্ড"],
+  [/bank/i, "ব্যাংক"],
+  [/cash/i, "নগদ টাকা"],
+  [/manual/i, "অফিসে জমা"],
+  [/sslcommerz/i, "অনলাইন পেমেন্ট"],
+];
 
+/** বিকাশ / নগদ / ভিসা কার্ড …; anything unknown is shown as it was stored. */
 export function paymentMethodText(p) {
-  const method = p?.paymentMethod || (p?.purpose === "manual" ? "MANUAL" : "SSLCOMMERZ");
-  return p?.cardType ? `${method} • ${p.cardType}` : method;
+  const raw = p?.cardType || p?.paymentMethod || (p?.purpose === "manual" ? "MANUAL" : "SSLCOMMERZ");
+  return METHODS.find(([re]) => re.test(raw))?.[1] || raw;
 }
 
 /** Checkout link for a course. The checkout page charges the server-side course fee. */
@@ -117,76 +112,52 @@ export const checkoutHref = (courseId) =>
 
 export const EVAL_STATUS = {
   hired: {
-    label: "নিয়োগপ্রাপ্ত",
-    tone: "emerald",
-    passed: true,
-    title: "অভিনন্দন! আপনি ফজর একাডেমিতে শিক্ষক হিসেবে নিয়োগপ্রাপ্ত",
-    message:
-      "আপনার মূল্যায়নের ভিত্তিতে আপনাকে ফজর একাডেমির শিক্ষক প্যানেলে নিয়োগের জন্য নির্বাচন করা হয়েছে এবং সার্টিফাইড ট্রেইনার হিসেবে সনদ প্রদান করা হয়েছে।",
+    label: "নিয়োগের যোগ্য",
+    tone: "g",
+    title: "অভিনন্দন, আপনি শিক্ষক হওয়ার যোগ্যতা অর্জন করেছেন",
+    next: "আপনি সনদ পেয়েছেন এবং ফজর একাডেমির শিক্ষক প্যানেলের জন্য নির্বাচিত হয়েছেন। কাজ শুরুর বিষয়ে জানতে একাডেমিতে যোগাযোগ করুন।",
   },
   certified: {
-    label: "সার্টিফাইড",
-    tone: "gold",
-    passed: true,
-    title: "সফলভাবে উত্তীর্ণ ও সনদপ্রাপ্ত (Certified Trainer)",
-    message: "মাশাআল্লাহ! আপনি ট্রেনিং অব ট্রেইনার্স (TOT) কোর্সের মূল্যায়নে সফলভাবে উত্তীর্ণ হয়ে সনদ অর্জন করেছেন।",
+    label: "সনদপ্রাপ্ত",
+    tone: "g",
+    title: "অভিনন্দন, আপনি সনদ পেয়েছেন",
+    next: "৮৫ বা তার বেশি নম্বর পেলে ফজর একাডেমিতে শিক্ষক হিসেবে নিয়োগের যোগ্য হবেন। আবার মূল্যায়ন দিতে চাইলে একাডেমিতে জানান।",
   },
   "in-review": {
-    label: "পর্যালোচনাধীন",
-    tone: "amber",
-    passed: false,
-    title: "আপনার ফলাফল পর্যালোচনাধীন",
-    message:
-      "আপনার মূল্যায়ন সম্পন্ন হয়েছে, তবে চূড়ান্ত সিদ্ধান্ত এখনো পর্যালোচনাধীন। পর্যালোচনা শেষে সনদ সংক্রান্ত সিদ্ধান্ত জানানো হবে।",
+    label: "পর্যালোচনায়",
+    tone: "a",
+    title: "আপনার ফলাফল পর্যালোচনায় আছে",
+    next: "মূল্যায়ন শেষ হয়েছে, চূড়ান্ত সিদ্ধান্ত বাকি। সিদ্ধান্ত হলে সনদ পাবেন কি না, এখানেই দেখতে পাবেন।",
   },
   "retake-needed": {
-    label: "পুনরায় মূল্যায়ন প্রয়োজন",
-    tone: "rose",
-    passed: false,
-    title: "পুনরায় মূল্যায়ন প্রয়োজন",
-    message:
-      "এবারের মূল্যায়নে প্রয়োজনীয় নম্বর অর্জিত হয়নি। ইনস্ট্রাক্টরের পরামর্শ অনুযায়ী অনুশীলন করে পুনরায় মূল্যায়নে অংশ নিন।",
+    label: "আবার দিতে হবে",
+    tone: "r",
+    title: "মূল্যায়ন আবার দিতে হবে",
+    next: "এবার প্রয়োজনীয় নম্বর হয়নি। প্রশিক্ষকের পরামর্শ অনুযায়ী অনুশীলন করে আবার মূল্যায়ন দিন। তারিখ ঠিক করতে একাডেমিতে যোগাযোগ করুন।",
   },
 };
 
-export function evalStatusInfo(status) {
-  return (
-    EVAL_STATUS[status] || {
-      label: status || "অজানা",
-      tone: "slate",
-      passed: false,
-      title: "মূল্যায়নের অবস্থা",
-      message: "আপনার মূল্যায়নের অবস্থা সম্পর্কে জানতে ইনস্ট্রাক্টরের সাথে যোগাযোগ করুন।",
-    }
-  );
-}
+export const evalStatusInfo = (status) =>
+  EVAL_STATUS[status] || { label: status || "অজানা", tone: "", title: "আপনার ফলাফল", next: "ফলাফল নিয়ে প্রশ্ন থাকলে একাডেমিতে যোগাযোগ করুন।" };
 
 /** Certificates exist only for hired / certified trainees. */
 export const canHaveCertificate = (status) => status === "hired" || status === "certified";
 
 export const GRADE_SCALE = [
-  { grade: "A+", min: 85, status: "hired", label: "অসাধারণ (Outstanding)" },
-  { grade: "A", min: 75, status: "certified", label: "চমৎকার (Excellent)" },
-  { grade: "B+", min: 65, status: "certified", label: "খুব ভালো (Very Good)" },
-  { grade: "B", min: 50, status: "in-review", label: "সন্তোষজনক (Satisfactory)" },
-  { grade: "C", min: 40, status: "retake-needed", label: "উন্নতি প্রয়োজন (Needs Improvement)" },
-  { grade: "F", min: 0, status: "retake-needed", label: "অকৃতকার্য (Not Passed)" },
+  { grade: "A+", min: 85, status: "hired" },
+  { grade: "A", min: 75, status: "certified" },
+  { grade: "B+", min: 65, status: "certified" },
+  { grade: "B", min: 50, status: "in-review" },
+  { grade: "C", min: 40, status: "retake-needed" },
+  { grade: "F", min: 0, status: "retake-needed" },
 ];
-
-export const gradeLabel = (grade) => GRADE_SCALE.find((g) => g.grade === grade)?.label || "";
 
 /** Lowest score that earns a certificate (B+). */
 export const CERTIFICATE_MIN_SCORE = 65;
 
+export const HELPLINE = { phone: "01857-381244", whatsapp: "https://wa.me/8801857381244" };
+
 /* ------------------------------ Trainee ------------------------------ */
-
-export const STAFF_ROLES = ["admin", "super-admin", "instructor"];
-
-export function trackLabel(track) {
-  if (/WOMEN/i.test(track || "")) return "TOT – মহিলা ব্যাচ (WOMEN)";
-  if (track === "TOT-MEN") return "TOT – পুরুষ ব্যাচ (MEN)";
-  return track || "—";
-}
 
 /** Same trainee-ID convention as the instructor panel (TOT-PAID-… → TOT-TR-…). */
 export function traineeIdOf(user) {

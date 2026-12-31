@@ -6,8 +6,8 @@
  */
 
 import React, { useCallback, useEffect, useId, useRef, useState } from "react";
+import { Btn, KV, Note } from "@/components/kit";
 import { AlertCircle, AlertTriangle, CheckCircle2, Copy, Check, KeyRound, RefreshCw, DatabaseZap, ShieldQuestion, Trash2, X } from "lucide-react";
-import { useAdminTheme } from "../AdminThemeContext";
 
 export const NETWORK_ERROR = "সার্ভারের সাথে সংযোগ করা যায়নি। ইন্টারনেট সংযোগ পরীক্ষা করে আবার চেষ্টা করুন।";
 export const DB_ERROR = "ডাটাবেজের সাথে সংযোগ করা যায়নি। দেখানো তথ্য অসম্পূর্ণ হতে পারে — কিছুক্ষণ পর পেজটি রিফ্রেশ করুন।";
@@ -78,19 +78,18 @@ export function AdminToast({ toast, onClose }) {
       role={isError ? "alert" : "status"}
     >
       <div
-        className={`px-4 py-3 rounded-2xl shadow-2xl flex items-start gap-2.5 text-xs font-bold border ${
-          isError ? "bg-rose-900 border-rose-700 text-white" : "bg-emerald-950 border-emerald-500 text-emerald-100"
-        }`}
+        className="flex items-start gap-3 rounded-xl px-4 py-3.5 text-[0.9375rem] font-medium shadow-2xl"
+        style={{ background: isError ? "#b4342c" : "#101e4b", color: "#fff" }}
       >
         {isError ? (
-          <AlertCircle className="w-4 h-4 text-rose-300 shrink-0 mt-px" />
+          <AlertCircle className="mt-0.5 size-[18px] shrink-0" />
         ) : (
-          <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0 mt-px" />
+          <CheckCircle2 className="mt-0.5 size-[18px] shrink-0" style={{ color: "#7fdcb4" }} />
         )}
         <span className="leading-relaxed">{toast.text}</span>
         {onClose && (
           <button type="button" onClick={onClose} className="ml-1 opacity-70 hover:opacity-100 cursor-pointer" aria-label="বন্ধ করুন">
-            <X className="w-3.5 h-3.5" />
+            <X className="size-[18px]" />
           </button>
         )}
       </div>
@@ -99,29 +98,25 @@ export function AdminToast({ toast, onClose }) {
 }
 
 /** Red banner shown when the server page could not read the database. */
-export function DbErrorBanner({ message, isLight, onRetry, retrying }) {
+export function DbErrorBanner({ message, onRetry, retrying }) {
   if (!message) return null;
   return (
     <div
       role="alert"
-      className={`p-4 rounded-2xl border flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs font-bold ${
-        isLight ? "bg-rose-50 border-rose-300 text-rose-900" : "bg-rose-950/40 border-rose-800 text-rose-200"
-      }`}
+      className="k-note r mb-5 flex-col sm:flex-row sm:items-center"
     >
-      <div className="flex items-start gap-2">
-        <DatabaseZap className="w-4 h-4 shrink-0 mt-px" />
-        <span className="leading-relaxed">{message}</span>
+      <div className="flex flex-1 items-start gap-3">
+        <DatabaseZap className="mt-0.5 size-[18px] shrink-0 text-bad" />
+        <span>{message}</span>
       </div>
       {onRetry && (
         <button
           type="button"
           onClick={onRetry}
           disabled={retrying}
-          className={`px-3 py-1.5 rounded-xl border flex items-center gap-1.5 shrink-0 cursor-pointer disabled:opacity-50 ${
-            isLight ? "bg-white border-rose-300 hover:bg-rose-100" : "bg-rose-900/40 border-rose-700 hover:bg-rose-900/70"
-          }`}
+          className="k-btn sm"
         >
-          <RefreshCw className={`w-3.5 h-3.5 ${retrying ? "animate-spin" : ""}`} />
+          <RefreshCw className={`${retrying ? "animate-spin" : ""}`} />
           আবার চেষ্টা করুন
         </button>
       )}
@@ -130,7 +125,7 @@ export function DbErrorBanner({ message, isLight, onRetry, retrying }) {
 }
 
 /** One-time password display for accounts created with a server-generated password. */
-export function GeneratedPasswordBox({ password, email, isLight, onDone }) {
+export function GeneratedPasswordBox({ password, email, onDone }) {
   const [copied, setCopied] = useState(false);
   if (!password) return null;
 
@@ -145,55 +140,20 @@ export function GeneratedPasswordBox({ password, email, isLight, onDone }) {
   };
 
   return (
-    <div
-      className={`p-4 rounded-2xl border space-y-2.5 text-xs ${
-        isLight ? "bg-amber-50 border-amber-300 text-amber-950" : "bg-amber-500/10 border-amber-500/40 text-amber-100"
-      }`}
-    >
-      <div className="flex items-center gap-2 font-black">
-        <KeyRound className="w-4 h-4 text-amber-500" /> স্বয়ংক্রিয়ভাবে তৈরি পাসওয়ার্ড
+    <div>
+      {email && <KV k="লগইন ইমেইল">{email}</KV>}
+      <div className="mt-3 flex items-center gap-2.5">
+        <code className="min-w-0 flex-1 select-all break-all rounded-xl border border-line bg-sunk px-4 py-2.5 font-mono text-lg font-bold">{password}</code>
+        <Btn v={copied ? undefined : "p"} icon={copied ? Check : Copy} onClick={copy}>
+          {copied ? "কপি হয়েছে" : "কপি করুন"}
+        </Btn>
       </div>
-      {email && (
-        <div className="font-medium">
-          লগইন ইমেইল: <span className="font-mono font-bold">{email}</span>
-        </div>
-      )}
-      <div className="flex items-center gap-2">
-        <code
-          className={`flex-1 px-3 py-2 rounded-xl border font-mono text-sm font-black tracking-wide select-all break-all ${
-            isLight ? "bg-white border-amber-300" : "bg-slate-950 border-amber-500/30"
-          }`}
-        >
-          {password}
-        </code>
-        <button
-          type="button"
-          onClick={copy}
-          className={`px-3 py-2 rounded-xl text-xs font-bold border flex items-center gap-1.5 shrink-0 cursor-pointer ${
-            copied
-              ? "bg-emerald-500 text-white border-emerald-600"
-              : isLight
-              ? "bg-white border-amber-300 hover:bg-amber-100"
-              : "bg-slate-900 border-amber-500/30 hover:bg-slate-800"
-          }`}
-        >
-          {copied ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
-          {copied ? "কপি হয়েছে" : "কপি"}
-        </button>
-      </div>
-      <p className="font-semibold leading-relaxed">
-        ⚠ এই পাসওয়ার্ডটি শুধু একবারই দেখানো হচ্ছে — পরে আর দেখা যাবে না। কপি করে নিরাপদ মাধ্যমে (সরাসরি বা ব্যক্তিগত মেসেজে)
-        ব্যবহারকারীকে দিন এবং প্রথম লগইনের পর পরিবর্তন করতে বলুন।
-      </p>
+      <Note tone="a" className="mt-4" title="পাসওয়ার্ডটি এখনই কপি করুন">
+        এই জানালা বন্ধ করলে আর দেখা যাবে না। ব্যক্তিগত মেসেজে পাঠান এবং প্রথম লগইনের পর বদলে নিতে বলুন।
+      </Note>
       {onDone && (
-        <div className="flex justify-end">
-          <button
-            type="button"
-            onClick={onDone}
-            className="px-4 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-black cursor-pointer"
-          >
-            পাসওয়ার্ড সংরক্ষণ করেছি — বন্ধ করুন
-          </button>
+        <div className="mt-4 flex justify-end">
+          <Btn onClick={onDone}>কপি করেছি, বন্ধ করুন</Btn>
         </div>
       )}
     </div>
@@ -208,21 +168,21 @@ const CONFIRM_TONES = {
     confirmLabel: "হ্যাঁ, মুছে ফেলুন",
     Icon: Trash2,
     ring: "bg-rose-500/15 text-rose-500",
-    btn: "bg-rose-600 hover:bg-rose-500 text-white focus-visible:outline-rose-400",
+    btn: "dd",
   },
   warning: {
     title: "নিশ্চিত করুন",
     confirmLabel: "হ্যাঁ, এগিয়ে যান",
     Icon: AlertTriangle,
     ring: "bg-amber-500/15 text-amber-500",
-    btn: "bg-amber-500 hover:bg-amber-400 text-slate-950 focus-visible:outline-amber-300",
+    btn: "p",
   },
   primary: {
     title: "নিশ্চিত করুন",
     confirmLabel: "হ্যাঁ, নিশ্চিত করুন",
     Icon: ShieldQuestion,
     ring: "bg-indigo-500/15 text-indigo-500",
-    btn: "bg-indigo-600 hover:bg-indigo-500 text-white focus-visible:outline-indigo-400",
+    btn: "p",
   },
 };
 
@@ -236,7 +196,6 @@ function splitMessage(message) {
 }
 
 function ConfirmDialog({ request, onAnswer }) {
-  const { isLight } = useAdminTheme();
   const titleId = useId();
   const bodyId = useId();
   const cancelRef = useRef(null);
@@ -284,35 +243,31 @@ function ConfirmDialog({ request, onAnswer }) {
         aria-modal="true"
         aria-labelledby={titleId}
         aria-describedby={bodyId}
-        className={`w-full max-w-md rounded-3xl border shadow-2xl p-6 space-y-4 ${
-          isLight ? "bg-white border-slate-200 text-slate-800" : "bg-slate-900 border-slate-700 text-slate-100"
-        }`}
+        className="w-full max-w-md space-y-4 rounded-2xl bg-surface p-6 text-ink"
       >
         <div className="flex items-start gap-3">
-          <span className={`w-10 h-10 rounded-2xl flex items-center justify-center shrink-0 ${tone.ring}`}>
+          <span className={`flex size-10 shrink-0 items-center justify-center rounded-xl ${tone.ring}`}>
             <Icon className="w-5 h-5" />
           </span>
-          <div className="min-w-0 flex-1">
-            <h2 id={titleId} className={`text-base font-black leading-snug ${isLight ? "text-slate-900" : "text-white"}`}>
+          <div className="min-w-0 flex-1 self-center">
+            <h2 id={titleId} className="k-h2">
               {request.title || tone.title}
             </h2>
           </div>
         </div>
 
-        <div id={bodyId} className="space-y-2.5 text-xs leading-relaxed">
+        <div id={bodyId} className="space-y-2.5 text-[0.9375rem] leading-relaxed">
           {parts.map((p, i) =>
             p.warn ? (
               <div
                 key={i}
-                className={`flex items-start gap-2 p-3 rounded-xl border font-semibold ${
-                  isLight ? "bg-amber-50 border-amber-300 text-amber-900" : "bg-amber-500/10 border-amber-500/40 text-amber-100"
-                }`}
+                className="k-note a"
               >
-                <AlertTriangle className="w-3.5 h-3.5 shrink-0 mt-px text-amber-500" />
+                <AlertTriangle />
                 <span className="whitespace-pre-line">{p.text}</span>
               </div>
             ) : (
-              <p key={i} className={`whitespace-pre-line wrap-break-word ${i === 0 ? "font-bold" : "font-medium"} ${isLight ? "text-slate-700" : "text-slate-300"}`}>
+              <p key={i} className={`whitespace-pre-line wrap-break-word ${i === 0 ? "text-ink" : "text-ink-2"}`}>
                 {p.text}
               </p>
             )
@@ -324,9 +279,7 @@ function ConfirmDialog({ request, onAnswer }) {
             ref={cancelRef}
             type="button"
             onClick={() => onAnswer(false)}
-            className={`px-4 py-2.5 rounded-xl text-xs font-bold border cursor-pointer ${
-              isLight ? "bg-white border-slate-300 text-slate-700 hover:bg-slate-50" : "bg-slate-800 border-slate-700 text-slate-200 hover:bg-slate-700"
-            }`}
+            className="k-btn"
           >
             {request.cancelLabel || "বাতিল"}
           </button>
@@ -334,7 +287,7 @@ function ConfirmDialog({ request, onAnswer }) {
             ref={confirmRef}
             type="button"
             onClick={() => onAnswer(true)}
-            className={`px-4 py-2.5 rounded-xl text-xs font-black cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 ${tone.btn}`}
+            className={`k-btn ${tone.btn}`}
           >
             {request.confirmLabel || tone.confirmLabel}
           </button>

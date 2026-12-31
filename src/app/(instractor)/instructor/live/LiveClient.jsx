@@ -1,333 +1,280 @@
 'use client';
 
-import React, { useState } from "react";
-import Link from "next/link";
-import {
-  Video,
-  Radio,
-  Calendar,
-  Clock,
-  Copy,
-  Check,
-  MessageCircle,
-  ShieldCheck,
-  ArrowLeft,
-  Mic,
-  Monitor,
-  Edit,
-  Edit3,
-  Sparkles,
-  Layers,
-  Users,
-  UserCircle2,
-  RotateCcw,
-  Info,
-} from "lucide-react";
+import { useMemo, useState } from "react";
+import { CalendarClock, Check, Copy, Film, Pencil, Plus, Video } from "lucide-react";
+import PageHeader from "@/components/panel/PageHeader";
+import Modal from "@/components/panel/Modal";
+import { LinkForm } from "@/components/panel/Timeline";
+import WhatsAppIcon from "@/components/kit/WhatsAppIcon";
+import { Bar, Btn, Chip, Empty, Tabs, bn } from "@/components/kit";
+import { batchShort, courseShort } from "@/lib/batch";
+import { clockRange, courseHorizon, dayMonth, relDay, untilText } from "@/lib/horizon";
+import { useNow } from "@/app/(tot)/_shared/use-now";
 import CourseSettingsForm from "../../_shared/CourseSettingsForm";
 import ErrorBanner from "../../_shared/ErrorBanner";
-import { FlashMessage, useFlash } from "../../_shared/Flash";
-import { NOT_SET, bn, courseAccent, courseTrainers } from "../../_shared/utils";
+import { Toast, useToast } from "../../_shared/feedback";
+import { apiFetch } from "../../_shared/api";
 
 const CHECKLIST = [
-  { key: "mic", label: "মাইক্রোফোন ও সাউন্ড কোয়ালিটি টেস্ট সম্পন্ন", icon: Mic },
-  { key: "camera", label: "এইচডি ক্যামেরা ও পর্যাপ্ত ফ্রন্ট লাইটিং নিশ্চিত", icon: Video },
-  { key: "tablet", label: "ডিজিটাল পেন ও ড্রয়িং প্যাড কানেক্টেড", icon: Edit },
-  { key: "slides", label: "তাজবীদ স্লাইড ও লেসন শিট ওপেন রাখা হয়েছে", icon: Layers },
-  { key: "audioShare", label: "কম্পিউটার অডিও শেয়ারিং টেস্ট করা হয়েছে", icon: Monitor },
+  ["mic", "মাইক্রোফোন ও সাউন্ড ঠিক আছে"],
+  ["camera", "ক্যামেরা ও সামনের আলো ঠিক আছে"],
+  ["tablet", "ডিজিটাল পেন বা ড্রয়িং প্যাড লাগানো"],
+  ["slides", "তাজবীদ স্লাইড ও লেসন শিট খোলা"],
+  ["audioShare", "কম্পিউটারের সাউন্ড শেয়ার পরীক্ষা"],
 ];
+const LINK = {
+  meetLink: { label: "এই ক্লাসের মিট লিংক", placeholder: "https://meet.google.com/…", icon: Video, done: "মিট লিংক যোগ হয়েছে।" },
+  recordingUrl: { label: "রেকর্ডিং লিংক", placeholder: "https://…", icon: Film, done: "রেকর্ডিং যোগ হয়েছে।" },
+};
 
-const LOGISTIC_FIELDS = ["meetLink", "whatsappLink", "routine", "orientationDate", "orientationTime"];
+/** ২ দিন ৩ ঘণ্টা / ২ ঘণ্টা ১৪ মিনিট / ১৪ মিনিট */
 
-export default function LiveClient({ initialCourses = [], loadError = null }) {
+export default function LiveClient({ initialCourses = [], now: serverNow, loadError = null }) {
+  const now = useNow() ?? serverNow;
   const [courses, setCourses] = useState(initialCourses);
   const [editingId, setEditingId] = useState(null);
-  const [copiedLink, setCopiedLink] = useState(null);
+  const [linkFor, setLinkFor] = useState(null); // `${courseId}:${moduleNo}` whose link box is open
+  const [tab, setTab] = useState("ahead");
+  const [copied, setCopied] = useState(false);
   // Personal pre-class checklist: local to this tab only, never saved.
   const [checklist, setChecklist] = useState({});
-  const { flash, show, clear } = useFlash();
+  const { toast, showToast, hideToast } = useToast();
 
-  const handleCopy = async (link, id) => {
-    if (!link) return;
+  const minute = Math.floor(now / 60000) * 60000;
+  const rows = useMemo(() => {
+    const list = courses.flatMap((course) => courseHorizon(course, minute).sessions.map((s) => ({ ...s, course, id: `${course.courseId}:${s.module.moduleNo}` })));
+    const time = (s) => s.when?.at ?? Infinity;
+    return {
+      ahead: list.filter((s) => s.state !== "held").sort((a, b) => (time(a) === time(b) ? 0 : time(a) - time(b))),
+      held: list.filter((s) => s.state === "held").sort((a, b) => (b.when?.at || 0) - (a.when?.at || 0)),
+    };
+  }, [courses, minute]);
+  const hero = rows.ahead.find((s) => s.state === "live") || rows.ahead.find((s) => s.when) || null;
+  const list = tab === "ahead" ? rows.ahead.filter((s) => s !== hero) : rows.held;
+  const doneCount = CHECKLIST.filter(([key]) => checklist[key]).length;
+  const editing = courses.find((c) => c.courseId === editingId);
+
+  const replaceCourse = (updated) => {
+    if (updated?.courseId) setCourses((all) => all.map((c) => (c.courseId === updated.courseId ? { ...c, ...updated } : c)));
+  };
+
+  const handleCopy = async (link) => {
     try {
       await navigator.clipboard.writeText(link);
-      setCopiedLink(id);
-      setTimeout(() => setCopiedLink(null), 2500);
+      setCopied(true);
+      setTimeout(() => setCopied(false), 2500);
     } catch {
-      show("error", `লিঙ্ক কপি করা যায়নি। নিজে কপি করুন: ${link}`);
+      showToast(`লিংক কপি করা যায়নি। নিজে কপি করুন: ${link}`, "error");
     }
   };
 
-  const handleSaved = (updated) => {
-    if (!updated?.courseId) return;
-    setCourses((list) =>
-      list.map((c) =>
-        c.courseId === updated.courseId
-          ? { ...c, ...Object.fromEntries(LOGISTIC_FIELDS.map((f) => [f, updated[f] ?? ""])) }
-          : c
-      )
-    );
+  const saveLink = async (row, field, url) => {
+    try {
+      const data = await apiFetch("/api/instructor/courses", {
+        method: "PATCH",
+        body: { courseId: row.course.courseId, curriculum: [{ moduleNo: row.module.moduleNo, [field]: url }] },
+      });
+      replaceCourse(data.course);
+      setLinkFor(null);
+      showToast(LINK[field].done);
+    } catch (err) {
+      showToast(err.message || "লিংক সংরক্ষণ করা যায়নি।", "error");
+    }
   };
 
-  const toggleCheck = (key) => setChecklist((prev) => ({ ...prev, [key]: !prev[key] }));
-  const doneCount = CHECKLIST.filter((i) => checklist[i.key]).length;
+  const linkForm = (row, field) => <LinkForm {...LINK[field]} initial={row.module[field] || ""} onCancel={() => setLinkFor(null)} onSave={(url) => saveLink(row, field, url)} />;
 
   return (
-    <div className="space-y-8 max-w-5xl mx-auto">
-      {/* Top Header */}
-      <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
-        <div>
-          <Link
-            href="/instructor"
-            className="hidden lg:inline-flex items-center gap-1.5 text-xs font-semibold text-slate-400 hover:text-white transition-colors mb-2"
-          >
-            <ArrowLeft className="w-4 h-4" /> ড্যাশবোর্ডে ফিরে যান
-          </Link>
-          <div className="flex items-center gap-2">
-            <h1 className="text-xl sm:text-2xl lg:text-3xl font-black text-white tracking-tight">লাইভ ক্লাসরুম কন্ট্রোল হাব</h1>
-            <span className="text-xs font-black px-2.5 py-0.5 rounded-full bg-rose-500/20 text-rose-400 border border-rose-500/30 flex items-center gap-1">
-              <Radio className="w-3 h-3 text-rose-400" /> LIVE HUB
-            </span>
-          </div>
-          <p className="text-xs sm:text-sm text-slate-400 mt-1">
-            হোস্ট হিসেবে লাইভ রুম খুলুন, স্টুডেন্ট লিঙ্ক কপি করুন এবং প্রতিটি ব্যাচের লিঙ্ক, রুটিন ও ওরিয়েন্টেশন হালনাগাদ করুন
-          </p>
-        </div>
-
-        <span className="hidden sm:flex text-xs font-bold px-3 py-1.5 rounded-full bg-indigo-500/20 text-indigo-300 border border-indigo-500/30 items-center gap-1.5">
-          <ShieldCheck className="w-4 h-4 text-indigo-400" /> MASTER HOST CONSOLE
-        </span>
-      </div>
-
+    <div>
+      <PageHeader title="লাইভ ক্লাস" sub="ক্লাস শুরুর আগে লিংক ও যন্ত্রপাতি দেখে নিন" />
       <ErrorBanner message={loadError} />
-      <FlashMessage flash={flash} onClose={clear} />
 
-      {courses.length === 0 && !loadError && (
-        <div className="bg-slate-900/90 border border-slate-800 rounded-3xl p-10 text-center text-xs text-slate-400">
-          কোনো প্রকাশিত ব্যাচ / কোর্স পাওয়া যায়নি।
-        </div>
-      )}
-
-      {/* Batch Live Cards Grid — one per published course */}
-      <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-        {courses.map((b) => {
-          const accent = courseAccent(b);
-          const trainers = courseTrainers(b);
-          const isEditing = editingId === b.courseId;
-          const sessions = (b.curriculum || []).filter((m) => m.liveDate || m.sessionDate);
-          return (
-            <div
-              key={b.courseId}
-              className={`bg-slate-900/95 border border-indigo-950/80 rounded-3xl p-6 sm:p-7 shadow-2xl flex flex-col justify-between gap-6 hover:border-indigo-500/40 transition-all relative overflow-hidden group ${
-                isEditing ? "md:col-span-2" : ""
-              }`}
-            >
-              <div className="space-y-4">
-                <div className="flex items-center justify-between gap-2">
-                  <span className={`text-xs font-bold px-3 py-1 rounded-full border ${accent.badge}`}>
-                    {accent.emoji} {b.name}
+      <div className="grid grid-cols-1 items-start gap-5 xl:grid-cols-[minmax(0,1fr)_380px]">
+        <div className="min-w-0">
+          <section className="rounded-2xl bg-[#101e4b] p-5 text-[#fff] sm:px-[1.875rem] sm:py-7" aria-label="পরের ক্লাস">
+            {hero ? (
+              <>
+                <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
+                  <span className="font-semibold text-[#f3c969]">
+                    {courseShort(hero.course)}, {[relDay(hero.when.at, now), clockRange(hero.when)].filter(Boolean).join(" ")}
                   </span>
-                  <div className="flex items-center gap-2 shrink-0">
-                    <span className="text-[10px] font-mono text-slate-400">{b.courseId}</span>
-                    <button
-                      type="button"
-                      onClick={() => setEditingId(isEditing ? null : b.courseId)}
-                      className={`p-1.5 rounded-lg transition-colors ${
-                        isEditing ? "bg-indigo-600 text-white" : "bg-slate-800 text-slate-300 hover:text-white"
-                      }`}
-                      title="লিঙ্ক, রুটিন ও ওরিয়েন্টেশন সম্পাদনা"
-                      aria-label="ব্যাচ সেটিংস সম্পাদনা"
-                    >
-                      <Edit3 className="w-3.5 h-3.5" />
-                    </button>
-                  </div>
+                  <span className="text-sm">{bn(hero.course.enrolledCount ?? 0)} জনের ভর্তি নিশ্চিত</span>
                 </div>
-
-                <div className="space-y-2 text-xs text-slate-300">
-                  <div className="flex items-start gap-2">
-                    <Clock className="w-4 h-4 text-indigo-400 shrink-0 mt-0.5" />
-                    <div>
-                      <strong className="text-white block">ক্লাস শিডিউল:</strong>
-                      <span className={b.routine ? "" : "text-slate-500"}>{b.routine || NOT_SET}</span>
-                    </div>
-                  </div>
-
-                  <div className="flex items-start gap-2">
-                    <Calendar className="w-4 h-4 text-emerald-400 shrink-0 mt-0.5" />
-                    <div>
-                      <strong className="text-white block">ওরিয়েন্টেশন:</strong>
-                      <span className={b.orientationDate ? "" : "text-slate-500"}>
-                        {b.orientationDate
-                          ? `${b.orientationDate}${b.orientationTime ? ` (${b.orientationTime})` : ""}`
-                          : NOT_SET}
-                      </span>
-                    </div>
-                  </div>
-
-                  <div className="flex items-start gap-2">
-                    <UserCircle2 className="w-4 h-4 text-purple-400 shrink-0 mt-0.5" />
-                    <div>
-                      <strong className="text-white block">ইনস্ট্রাক্টর ও ট্রেইনার:</strong>
-                      <span className={trainers.length ? "" : "text-slate-500"}>
-                        {trainers.length ? trainers.join(", ") : NOT_SET}
-                      </span>
-                    </div>
-                  </div>
-
-                  <div className="flex items-center gap-2 text-[11px] text-slate-400 pt-1">
-                    <Users className="w-3.5 h-3.5 text-slate-500" />
-                    এনরোলড: <strong className="text-white">{bn(b.enrolledCount ?? 0)}</strong>
-                    {b.maxSeats ? <span>/ {bn(b.maxSeats)} আসন</span> : null}
-                    {b.status && <span className="ml-auto text-slate-500">{b.status}</span>}
-                  </div>
-
-                  {sessions.length > 0 && (
-                    <div className="pt-2 space-y-1">
-                      <strong className="text-white block text-[11px]">সেশন সূচি:</strong>
-                      {sessions.map((m) => (
-                        <div
-                          key={m.moduleNo}
-                          className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-0.5 sm:gap-2 text-[11px] py-1 sm:py-0 border-b border-slate-800/60 last:border-b-0 sm:border-b-0"
-                        >
-                          <span className="text-slate-400 sm:truncate">
-                            {bn(m.moduleNo)}. {m.title}
-                          </span>
-                          <span className="text-emerald-400 font-semibold sm:shrink-0">
-                            {m.liveDate || m.sessionDate}
-                            {m.sessionTime ? ` • ${m.sessionTime}` : ""}
-                          </span>
-                        </div>
-                      ))}
-                    </div>
-                  )}
-                </div>
-              </div>
-
-              {isEditing && (
-                <div className="p-4 rounded-2xl bg-slate-950/70 border border-indigo-500/30 space-y-2">
-                  <p className="text-xs font-bold text-indigo-300">ব্যাচ সেটিংস সম্পাদনা — {b.courseId}</p>
-                  <CourseSettingsForm
-                    key={b.courseId}
-                    course={b}
-                    fields={LOGISTIC_FIELDS}
-                    onSaved={handleSaved}
-                    onCancel={() => setEditingId(null)}
-                  />
-                </div>
-              )}
-
-              <div className="space-y-2.5 pt-4 border-t border-slate-800">
-                {b.meetLink ? (
-                  <a
-                    href={b.meetLink}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="w-full py-3 rounded-2xl bg-gradient-to-r from-indigo-600 to-purple-600 hover:from-indigo-500 hover:to-purple-500 text-white font-bold text-xs flex items-center justify-center gap-2 shadow-lg shadow-indigo-600/30 transition-all"
-                  >
-                    <Video className="w-4 h-4" /> হোস্ট হিসেবে লাইভ রুম ওপেন করুন
-                  </a>
-                ) : (
-                  <button
-                    type="button"
-                    onClick={() => setEditingId(b.courseId)}
-                    className="w-full py-3 rounded-2xl bg-slate-800/80 border border-dashed border-indigo-500/40 text-slate-300 hover:text-white font-bold text-xs flex items-center justify-center gap-2"
-                  >
-                    <Video className="w-4 h-4 text-indigo-400" /> মিট লিঙ্ক {NOT_SET} — যুক্ত করুন
-                  </button>
-                )}
-
-                <div className="grid grid-cols-2 gap-2">
-                  <button
-                    type="button"
-                    onClick={() => handleCopy(b.meetLink, b.courseId)}
-                    disabled={!b.meetLink}
-                    className="flex-1 py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 disabled:opacity-50 disabled:cursor-not-allowed text-slate-200 text-xs font-semibold flex items-center justify-center gap-1.5 transition-colors border border-slate-700"
-                  >
-                    {copiedLink === b.courseId ? (
-                      <Check className="w-3.5 h-3.5 text-emerald-400" />
-                    ) : (
-                      <Copy className="w-3.5 h-3.5" />
-                    )}
-                    {copiedLink === b.courseId ? "কপি সম্পন্ন!" : "মিট লিঙ্ক কপি"}
-                  </button>
-
-                  {b.whatsappLink ? (
-                    <a
-                      href={b.whatsappLink}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="py-2.5 px-3.5 rounded-xl bg-emerald-600/20 hover:bg-emerald-600/30 text-emerald-300 text-xs font-semibold flex items-center justify-center gap-1.5 border border-emerald-500/30 transition-colors"
-                    >
-                      <MessageCircle className="w-3.5 h-3.5" /> WhatsApp
-                    </a>
+                <h2 className="mt-2 text-[1.375rem] font-bold leading-[1.35] sm:text-[1.75rem]">{hero.module.title}</h2>
+                <div className="my-5">
+                  {hero.state === "live" ? (
+                    <div className="text-[2rem] font-bold leading-tight sm:text-[3.25rem]">ক্লাস এখন চলছে</div>
+                  ) : hero.when.hasTime ? (
+                    <>
+                      <div className="text-sm text-[#b9c4e8]">ক্লাস শুরু হতে</div>
+                      <div className="text-[2rem] font-bold leading-tight sm:text-[3.25rem]">{untilText(hero.when.at - now)}</div>
+                    </>
                   ) : (
-                    <span
-                      className="py-2.5 px-3 rounded-xl bg-slate-800/60 text-slate-500 text-xs font-semibold flex items-center justify-center gap-1.5 border border-slate-700 text-center"
-                      title={`WhatsApp লিঙ্ক ${NOT_SET}`}
-                    >
-                      <MessageCircle className="w-3.5 h-3.5 shrink-0" /> <span className="sm:hidden">WhatsApp নেই</span>
-                      <span className="hidden sm:inline">WhatsApp: {NOT_SET}</span>
-                    </span>
+                    <div className="text-xl font-semibold">সময় এখনো ঠিক হয়নি</div>
                   )}
                 </div>
-              </div>
-            </div>
-          );
-        })}
-      </div>
+                {linkFor === hero.id ? (
+                  <div className="rounded-xl bg-surface p-4 text-ink">{linkForm(hero, "meetLink")}</div>
+                ) : (
+                  <div className="flex flex-wrap gap-2.5">
+                    {hero.meetLink ? (
+                      <>
+                        <Btn v="gold" icon={Video} href={hero.meetLink} external>
+                          ক্লাস শুরু করুন
+                        </Btn>
+                        <Btn v="sky" icon={copied ? Check : Copy} onClick={() => handleCopy(hero.meetLink)}>
+                          {copied ? "কপি হয়েছে" : "মিট লিংক কপি"}
+                        </Btn>
+                      </>
+                    ) : (
+                      <Btn v="gold" icon={Plus} onClick={() => setLinkFor(hero.id)}>
+                        মিট লিংক যোগ করুন
+                      </Btn>
+                    )}
+                    {hero.course.whatsappLink && (
+                      <Btn v="sky" icon={WhatsAppIcon} href={hero.course.whatsappLink} external>
+                        WhatsApp গ্রুপ
+                      </Btn>
+                    )}
+                  </div>
+                )}
+              </>
+            ) : (
+              <>
+                <h2 className="text-[1.375rem] font-bold sm:text-[1.75rem]">সামনে কোনো ক্লাস ঠিক করা নেই</h2>
+                <p className="mb-5 mt-1.5 text-[#b9c4e8]">কারিকুলামে ক্লাসের তারিখ দিলে এখানে সময় গোনা শুরু হবে।</p>
+                <Btn v="gold" icon={CalendarClock} href="/instructor/curriculum">
+                  ক্লাসের তারিখ দিন
+                </Btn>
+              </>
+            )}
+          </section>
 
-      {/* Pre-Class Equipment Checklist (local only) */}
-      <div className="bg-slate-900/90 border border-slate-800 rounded-3xl p-6 sm:p-8 shadow-xl space-y-5">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="flex items-center gap-2">
-            <Sparkles className="w-5 h-5 text-indigo-400" />
-            <h3 className="text-base font-bold text-white">লাইভ ক্লাস শুরুর পূর্বে প্রি-ফ্লাইট চেকলিস্ট</h3>
-            <span className="text-[11px] font-bold text-slate-400">
-              ({bn(doneCount)}/{bn(CHECKLIST.length)})
-            </span>
+          <Tabs
+            label="ক্লাস"
+            className="mb-3.5 mt-6"
+            value={tab}
+            onChange={(id) => {
+              setTab(id);
+              setLinkFor(null);
+            }}
+            items={[
+              { id: "ahead", label: "সামনের ক্লাস", count: rows.ahead.length - (hero ? 1 : 0) },
+              { id: "held", label: "শেষ হয়েছে", count: rows.held.length },
+            ]}
+          />
+          <div className="k-card">
+            {list.length === 0 ? (
+              <Empty icon={CalendarClock} title={tab === "ahead" ? "সামনে আর কোনো ক্লাস নেই" : "এখনো কোনো ক্লাস শেষ হয়নি"} className="!py-9" />
+            ) : (
+              list.map((row) => {
+                const field = tab === "ahead" ? "meetLink" : "recordingUrl";
+                const link = tab === "ahead" ? row.meetLink : row.recordingUrl;
+                return (
+                  <div key={row.id} className="border-b border-line-2 px-4 py-3.5 last:border-0 sm:px-5">
+                    <div className="grid items-center gap-x-4 gap-y-0.5 sm:grid-cols-[130px_minmax(0,1fr)_84px_auto]">
+                      <div className="font-bold">
+                        {row.when ? dayMonth(row.when.at) : row.dateText || "তারিখ ঠিক হয়নি"}
+                        <span className="ml-2 text-sm font-normal text-ink-2 sm:hidden">{batchShort(row.course.courseId)}</span>
+                      </div>
+                      <div className="min-w-0">
+                        <div className="font-semibold leading-snug">{row.module.title}</div>
+                        <div className="k-meta">{[row.when && clockRange(row.when), row.module.trainerName].filter(Boolean).join(", ")}</div>
+                        {["postponed", "cancelled"].includes(row.state) && (
+                          <Chip tone="a" className="mt-1">
+                            {row.state === "postponed" ? "স্থগিত" : "বাতিল"}
+                          </Chip>
+                        )}
+                      </div>
+                      <span className="max-sm:hidden">{courseShort(row.course).replace(" ব্যাচ", "")}</span>
+                      <span className="flex gap-2 max-sm:mt-2 sm:justify-end">
+                        {link ? (
+                          <>
+                            <Btn size="sm" icon={tab === "ahead" ? Video : Film} href={link} external>
+                              {tab === "ahead" ? "মিট খুলুন" : "রেকর্ডিং"}
+                            </Btn>
+                            <button type="button" className="k-btn ic sm" onClick={() => setLinkFor(linkFor === row.id ? null : row.id)} aria-label={`${row.module.title}: লিংক বদলান`} title="লিংক বদলান">
+                              <Pencil />
+                            </button>
+                          </>
+                        ) : (
+                          <Btn size="sm" icon={Plus} onClick={() => setLinkFor(linkFor === row.id ? null : row.id)}>
+                            {tab === "ahead" ? "লিংক দিন" : "রেকর্ডিং দিন"}
+                          </Btn>
+                        )}
+                      </span>
+                    </div>
+                    {linkFor === row.id && <div className="mt-3">{linkForm(row, field)}</div>}
+                  </div>
+                );
+              })
+            )}
           </div>
-          <button
-            type="button"
-            onClick={() => setChecklist({})}
-            className="text-[11px] text-slate-400 hover:text-white flex items-center gap-1"
-          >
-            <RotateCcw className="w-3 h-3" /> রিসেট
-          </button>
         </div>
-        <p className="text-xs text-slate-400 flex items-start gap-1.5">
-          <Info className="w-3.5 h-3.5 text-slate-500 shrink-0 mt-0.5" />
-          ব্যক্তিগত মনে রাখার তালিকা — শুধু এই ব্রাউজার ট্যাবে থাকে, কোথাও সংরক্ষিত হয় না এবং পেজ রিফ্রেশ করলে মুছে যায়।
-        </p>
 
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-          {CHECKLIST.map((item) => {
-            const Icon = item.icon;
-            const isChecked = Boolean(checklist[item.key]);
-            return (
-              <button
-                type="button"
-                key={item.key}
-                onClick={() => toggleCheck(item.key)}
-                aria-pressed={isChecked}
-                className={`p-3.5 rounded-2xl border cursor-pointer flex items-center justify-between gap-3 text-xs text-left transition-all ${
-                  isChecked ? "bg-indigo-950/30 border-indigo-500/40 text-white" : "bg-slate-950 border-slate-800 text-slate-400"
-                }`}
-              >
-                <span className="flex items-center gap-2.5">
-                  <Icon className={`w-4 h-4 ${isChecked ? "text-indigo-400" : "text-slate-500"}`} />
-                  <span className="font-semibold">{item.label}</span>
-                </span>
-                <span
-                  className={`w-5 h-5 rounded-lg flex items-center justify-center border transition-all shrink-0 ${
-                    isChecked ? "bg-indigo-600 border-indigo-500 text-white" : "border-slate-700 bg-slate-900"
-                  }`}
-                >
-                  {isChecked && <Check className="w-3.5 h-3.5" />}
-                </span>
-              </button>
-            );
-          })}
+        <div className="space-y-5">
+          <section className="k-card k-pad">
+            <div className="flex items-baseline justify-between">
+              <h2 className="k-h2">ক্লাসের আগে</h2>
+              <span className="font-semibold text-brand">
+                {bn(doneCount)}/{bn(CHECKLIST.length)}
+              </span>
+            </div>
+            <Bar value={(doneCount / CHECKLIST.length) * 100} className="mb-2 mt-3" />
+            <ul>
+              {CHECKLIST.map(([key, label]) => (
+                <li key={key} className="border-t border-line-2 first:border-0">
+                  <label className={`flex min-h-[50px] cursor-pointer items-center gap-3.5 ${checklist[key] ? "text-ink-2" : "font-medium"}`}>
+                    <input type="checkbox" checked={Boolean(checklist[key])} onChange={() => setChecklist((prev) => ({ ...prev, [key]: !prev[key] }))} className="size-[22px] accent-[var(--good)]" />
+                    {label}
+                  </label>
+                </li>
+              ))}
+            </ul>
+            <div className="mt-1.5 flex items-center justify-between gap-3">
+              <p className="k-meta">এই তালিকা শুধু আপনার জন্য, কোথাও জমা হয় না।</p>
+              {doneCount > 0 && (
+                <Btn v="q" size="sm" onClick={() => setChecklist({})}>
+                  নতুন করে
+                </Btn>
+              )}
+            </div>
+          </section>
+
+          <section className="k-card px-5 pb-2 pt-5 sm:px-6">
+            <h2 className="k-h2 mb-2.5">ব্যাচের লিংক ও রুটিন</h2>
+            {courses.length === 0 && <p className="k-sub pb-4">চালু কোনো ব্যাচ নেই।</p>}
+            {courses.map((c) => (
+              <div key={c.courseId} className="flex items-start gap-3 border-t border-line-2 py-3.5">
+                <div className="min-w-0 flex-1">
+                  <div className="font-semibold">{courseShort(c)}</div>
+                  <p className="k-sub">{c.routine || "রুটিন দেওয়া হয়নি"}</p>
+                  <p className="k-meta mt-0.5">{[c.meetLink ? "মিট লিংক আছে" : "মিট লিংক নেই", c.whatsappLink ? "WhatsApp গ্রুপ আছে" : "WhatsApp গ্রুপ নেই"].join(", ")}</p>
+                </div>
+                <button type="button" className="k-btn ic sm" onClick={() => setEditingId(c.courseId)} aria-label={`${courseShort(c)}: লিংক ও রুটিন বদলান`} title="বদলান">
+                  <Pencil />
+                </button>
+              </div>
+            ))}
+          </section>
         </div>
       </div>
+
+      {editing && (
+        <Modal title="ব্যাচের লিংক ও রুটিন" sub={editing.name} width="max-w-xl" onClose={() => setEditingId(null)}>
+          <CourseSettingsForm
+            key={editing.courseId}
+            course={editing}
+            onCancel={() => setEditingId(null)}
+            onSaved={(course) => {
+              replaceCourse(course);
+              setEditingId(null);
+              showToast("ব্যাচের লিংক ও রুটিন আপডেট হয়েছে।");
+            }}
+          />
+        </Modal>
+      )}
+      <Toast toast={toast} onClose={hideToast} />
     </div>
   );
 }

@@ -1,7 +1,7 @@
 import { cookies } from "next/headers";
 import InstructorLayoutClient from "./InstructorLayoutClient";
 import { PanelThemeProvider } from "@/components/panel/PanelThemeContext";
-import { getInstructorProfile } from "./_shared/server";
+import { getInstructorProfile, loadUngraded } from "./_shared/server";
 import { roleLabel } from "./_shared/utils";
 import "@/components/panel/panel-theme.css";
 
@@ -11,12 +11,12 @@ export const metadata = {
 };
 
 // viewportFit "cover" lets the panel draw edge to edge and use the iPhone notch / home-bar insets
-// (env(safe-area-inset-*)); themeColor tints the mobile browser bar to match the gradient header.
+// (env(safe-area-inset-*)); themeColor tints the mobile browser bar to match the canvas.
 export const viewport = {
   width: "device-width",
   initialScale: 1,
   viewportFit: "cover",
-  themeColor: "#6d4ae8",
+  themeColor: "#eff2f8",
 };
 
 export default async function InstructorLayout({ children }) {
@@ -30,12 +30,14 @@ export default async function InstructorLayout({ children }) {
   };
   const isAdmin = profile?.role === "admin" || profile?.role === "super-admin";
 
+  const waiting = await loadUngraded().then((l) => l.length, () => 0); // menu badge; a DB error is shown by the page
+
   // shadcn's sidebar remembers open/collapsed in a cookie; read it so the first paint matches.
   const defaultOpen = (await cookies()).get("sidebar_state")?.value !== "false";
 
   return (
     <PanelThemeProvider>
-      <InstructorLayoutClient user={user} isAdmin={isAdmin} defaultOpen={defaultOpen}>
+      <InstructorLayoutClient user={user} isAdmin={isAdmin} waiting={waiting} defaultOpen={defaultOpen}>
         {children}
       </InstructorLayoutClient>
     </PanelThemeProvider>

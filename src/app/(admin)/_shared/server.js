@@ -8,6 +8,10 @@ import { redirect } from "next/navigation";
 import { getSessionUser } from "@/lib/auth";
 import { ADMIN_ROLES } from "@/lib/roles";
 import { resolveAdminAccess } from "@/service/access-service";
+import { dbConnect } from "@/service/mongo";
+import { PaymentModel } from "@/model/payment-model";
+import { CLOSED_LEAD_STATUSES, LEAD_PAYMENT_STATUSES, endOfTodayDhaka } from "@/lib/lead-helpers";
+import { getPaidEmailSet } from "@/lib/lead-server";
 import {
   DEFAULT_ADMIN_LABEL,
   DEFAULT_ADMIN_PERMISSIONS,
@@ -46,6 +50,34 @@ export const getAdminAccess = cache(async () => {
         permissions: isSuper ? [] : DEFAULT_ADMIN_PERMISSIONS,
       },
     };
+  }
+});
+
+/** Open leads to phone today: follow-up time is today or past, and nobody with that e-mail has paid since. */
+export async function dueLeadFilter() {
+  return {
+    status: { $in: LEAD_PAYMENT_STATUSES },
+    leadStatus: { $nin: CLOSED_LEAD_STATUSES },
+    leadFollowUpAt: { $ne: null, $lte: endOfTodayDhaka() },
+    userEmail: { $nin: [...(await getPaidEmailSet())] },
+  };
+}
+
+/**
+ * How much work is waiting, for the menu badges: { payments, leads }. Only counts modules this
+ * role may read. A badge is never worth an error page, so any failure means "no badge".
+ */
+export const getWaitingCounts = cache(async (access) => {
+  if (!access) return {};
+  try {
+    await dbConnect();
+    const [payments, leads] = await Promise.all([
+      hasPermission(access, "payments", "read") ? PaymentModel.countDocuments({ status: "PENDING" }) : 0,
+      hasPermission(access, "leads", "read") ? dueLeadFilter().then((f) => PaymentModel.countDocuments(f)) : 0,
+    ]);
+    return { payments, leads };
+  } catch {
+    return {};
   }
 });
 

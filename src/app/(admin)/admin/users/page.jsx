@@ -33,5 +33,6 @@ export default async function AdminUsersPage() {
     loadError = "ডাটাবেজের সাথে সংযোগ করা যায়নি — অ্যাডমিন তালিকা লোড হয়নি। কিছুক্ষণ পর আবার চেষ্টা করুন।";
   }
 
-  return <AdminUsersClient initialUsers={initialUsers} initialRoles={initialRoles} loadError={loadError} currentUserId={access.id} />;
+  const now = new Date().getTime();
+  return <AdminUsersClient now={now} initialUsers={initialUsers} initialRoles={initialRoles} loadError={loadError} currentUserId={access.id} />;
 }

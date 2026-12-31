@@ -1,31 +1,17 @@
 'use client';
 
-import React, { useMemo, useState } from "react";
-import Link from "next/link";
-import {
-  Ban,
-  BookOpen,
-  Calendar,
-  CalendarDays,
-  CheckCircle2,
-  Clock,
-  Edit,
-  ExternalLink,
-  Hourglass,
-  MessageCircle,
-  PauseCircle,
-  PlayCircle,
-  Plus,
-  Radio,
-  RefreshCw,
-  Save,
-  Search,
-  Trash2,
-  UserCheck,
-  Video,
-  X,
-} from "lucide-react";
-import { useAdminTheme } from "../../AdminThemeContext";
+import { useMemo, useState } from "react";
+import { CalendarDays, CalendarX2, CircleCheck, Clock, Film, Link2, MessageCircle, Pencil, Plus, Radio, RefreshCw, RotateCcw, Trash2, Video } from "lucide-react";
+import PageHeader from "@/components/panel/PageHeader";
+import Modal from "@/components/panel/Modal";
+import MoreMenu from "@/components/panel/MoreMenu";
+import FormField from "@/components/panel/FormField";
+import { LinkForm, Timeline, TimelineMonth, TimelineRow } from "@/components/panel/Timeline";
+import { Btn, Chip, Empty, SearchBox, Tabs, bn } from "@/components/kit";
+import { batchShort, courseShort } from "@/lib/batch";
+import { clockRange, monthYear, relDay, sessionName } from "@/lib/horizon";
+import { displaySessionDate, parseSchedule, sessionState } from "@/app/(tot)/_shared/schedule";
+import { toBn, usableLink } from "@/app/(tot)/_shared/format";
 import { useAdminAccess } from "../../AdminAccessContext";
 import { AdminToast, DbErrorBanner, callApi, useConfirm, useToast } from "../../_shared/admin-ui";
 
@@ -90,67 +76,22 @@ function timesFromSessionTime(text) {
 }
 
 const STATUS_OPTIONS = [
-  { value: "", label: "স্বয়ংক্রিয় (তারিখ অনুযায়ী)" },
-  { value: "scheduled", label: "নির্ধারিত (Scheduled)" },
-  { value: "live", label: "চলমান (LIVE)" },
-  { value: "completed", label: "সম্পন্ন (Completed)" },
-  { value: "postponed", label: "স্থগিত (Postponed)" },
-  { value: "cancelled", label: "বাতিল (Cancelled)" },
+  ["", "তারিখ অনুযায়ী নিজে থেকে"],
+  ["scheduled", "নির্ধারিত"],
+  ["live", "এখন চলছে"],
+  ["completed", "শেষ হয়েছে"],
+  ["postponed", "স্থগিত"],
+  ["cancelled", "বাতিল"],
 ];
 
-const FILTER_TABS = [
-  { key: "all", label: "সব" },
-  { key: "scheduled", label: "নির্ধারিত" },
-  { key: "live", label: "চলমান LIVE" },
-  { key: "completed", label: "সম্পন্ন" },
-  { key: "postponed", label: "স্থগিত" },
-  { key: "cancelled", label: "বাতিল" },
+const TABS = [
+  { id: "all", label: "সব" },
+  { id: "ahead", label: "সামনে" },
+  { id: "held", label: "শেষ হয়েছে" },
+  { id: "off", label: "স্থগিত" },
 ];
-
-function statusStyle(status, isLight) {
-  switch (status) {
-    case "live":
-      return {
-        label: "চলমান (LIVE)",
-        Icon: Radio,
-        cls: isLight
-          ? "bg-rose-50 text-rose-800 border-rose-300"
-          : "bg-rose-500/20 text-rose-300 border-rose-500/40",
-      };
-    case "completed":
-      return {
-        label: "সম্পন্ন",
-        Icon: CheckCircle2,
-        cls: isLight
-          ? "bg-emerald-50 text-emerald-800 border-emerald-300"
-          : "bg-emerald-500/20 text-emerald-300 border-emerald-500/40",
-      };
-    case "postponed":
-      return {
-        label: "স্থগিত",
-        Icon: PauseCircle,
-        cls: isLight
-          ? "bg-amber-50 text-amber-900 border-amber-300"
-          : "bg-amber-500/20 text-amber-300 border-amber-500/40",
-      };
-    case "cancelled":
-      return {
-        label: "বাতিল",
-        Icon: Ban,
-        cls: isLight
-          ? "bg-slate-100 text-slate-600 border-slate-300"
-          : "bg-slate-800 text-slate-400 border-slate-700",
-      };
-    default:
-      return {
-        label: "নির্ধারিত",
-        Icon: Calendar,
-        cls: isLight
-          ? "bg-indigo-50 text-indigo-800 border-indigo-200"
-          : "bg-indigo-500/15 text-indigo-300 border-indigo-500/35",
-      };
-  }
-}
+const EMPTY_TEXT = { all: "এখনো কোনো ক্লাস নেই", ahead: "সামনে কোনো ক্লাস নেই", held: "এখনো কোনো ক্লাস শেষ হয়নি", off: "কোনো ক্লাস স্থগিত বা বাতিল নেই" };
+const tabOf = (state) => (state === "held" ? "held" : state === "postponed" || state === "cancelled" ? "off" : "ahead");
 
 const emptyForm = (courseId = "", nextNo = 1) => ({
   mode: "create",
@@ -177,16 +118,15 @@ const emptyForm = (courseId = "", nextNo = 1) => ({
 });
 
 export default function AdminClassesClient({
+  now,
   initialCourses = [],
   initialClasses = [],
   instructors = [],
   loadError: initialLoadError = null,
 }) {
-  const { isLight } = useAdminTheme();
   const { can, isSuper } = useAdminAccess();
   const mayCreate = can("classes", "create");
   const mayUpdate = can("classes", "update");
-  const canCourses = can("courses", "read");
   const { toast, showToast, hideToast } = useToast();
   const { confirm, confirmDialog } = useConfirm();
 
@@ -196,7 +136,8 @@ export default function AdminClassesClient({
   const [reloading, setReloading] = useState(false);
 
   const [courseFilter, setCourseFilter] = useState("all");
-  const [statusFilter, setStatusFilter] = useState("all");
+  const [tab, setTab] = useState("all");
+  const [linkFor, setLinkFor] = useState(null); // { id, field } — the class whose link box is open
   const [search, setSearch] = useState("");
 
   // Add / Edit class modal
@@ -222,39 +163,58 @@ export default function AdminClassesClient({
     showToast("সর্বশেষ ক্লাস শিডিউল লোড হয়েছে।");
   };
 
-  const selectedCourse = useMemo(
-    () => (courseFilter === "all" ? null : courses.find((c) => c.courseId === courseFilter) || null),
-    [courses, courseFilter]
+  // Every class of every batch on one line, by date. Undated classes go last.
+  const rows = useMemo(() => {
+    const per = {};
+    return classes
+      .map((item) => {
+        const when = parseSchedule(item.sessionDate || item.liveDate, item.sessionTime);
+        const index = (per[item.courseId] = (per[item.courseId] ?? -1) + 1);
+        const total = classes.filter((c) => c.courseId === item.courseId).length;
+        return { item, when, name: sessionName(item, index, total), state: sessionState(when, now, item.sessionStatus) };
+      })
+      .sort((a, b) => (a.when?.at ?? Infinity) - (b.when?.at ?? Infinity) || a.item.moduleNo - b.item.moduleNo);
+  }, [classes, now]);
+
+  const q = search.trim().toLowerCase();
+  const matching = rows.filter(
+    ({ item, name }) =>
+      (courseFilter === "all" || item.courseId === courseFilter) &&
+      (!q || [item.title, item.subtitle, name, item.sessionBadge, item.trainerName, item.courseName, item.courseId, displaySessionDate(item)].some((v) => String(v || "").toLowerCase().includes(q)))
   );
+  const counts = { all: matching.length, ahead: 0, held: 0, off: 0 };
+  for (const r of matching) counts[tabOf(r.state)] += 1;
+  const visible = matching.filter((r) => tab === "all" || tabOf(r.state) === tab);
+  // The one class to act on: running now, otherwise the first one ahead.
+  const nextRow = rows.find((r) => r.state === "live") || rows.find((r) => r.state === "upcoming");
 
-  const counts = useMemo(() => {
-    const out = { all: 0, scheduled: 0, live: 0, completed: 0, postponed: 0, cancelled: 0 };
-    for (const c of classes) {
-      if (courseFilter !== "all" && c.courseId !== courseFilter) continue;
-      out.all += 1;
-      const st = c.sessionStatus || "scheduled";
-      if (out[st] !== undefined) out[st] += 1;
-    }
-    return out;
-  }, [classes, courseFilter]);
+  const dated = rows.filter((r) => r.when);
+  const span = dated.length ? [...new Set([monthYear(dated[0].when.at), monthYear(dated[dated.length - 1].when.at)])].join(" – ") : "";
 
-  const visibleClasses = useMemo(() => {
-    const q = search.trim().toLowerCase();
-    return classes.filter((item) => {
-      if (courseFilter !== "all" && item.courseId !== courseFilter) return false;
-      const st = item.sessionStatus || "scheduled";
-      if (statusFilter !== "all" && st !== statusFilter) return false;
-      if (
-        q &&
-        ![item.title, item.subtitle, item.sessionBadge, item.trainerName, item.courseName, item.courseId, item.sessionDate, item.liveDate].some(
-          (v) => String(v || "").toLowerCase().includes(q)
-        )
-      ) {
-        return false;
-      }
-      return true;
+  /** Saves only the pasted link; the rest of the class stays as it is. */
+  const saveLink = async (item, field, url) => {
+    const { ok, data, message } = await callApi("/api/admin/classes", {
+      method: "PATCH",
+      body: { courseId: item.courseId, classId: item._id, targetModuleNo: item.moduleNo, [field]: url },
     });
-  }, [classes, courseFilter, statusFilter, search]);
+    if (!ok) {
+      showToast(message, "error");
+      return;
+    }
+    if (data.classItem) setClasses((prev) => prev.map((c) => (c.id === item.id ? data.classItem : c)));
+    setLinkFor(null);
+    showToast(field === "meetLink" ? "মিট লিংক সংরক্ষণ হয়েছে। ট্রেইনিরা এখন ক্লাস পেজে পাবেন।" : "রেকর্ডিং যোগ হয়েছে।");
+  };
+
+  const openLogistics = (course) =>
+    setEditingLogistics({
+      courseId: course.courseId,
+      meetLink: course.meetLink || "",
+      whatsappLink: course.whatsappLink || "",
+      routine: course.routine || "",
+      orientationDate: course.orientationDate || "",
+      orientationTime: course.orientationTime || "",
+    });
 
   const nextModuleNoFor = (cid) => {
     const matching = classes.filter((c) => c.courseId === cid);
@@ -450,766 +410,237 @@ export default function AdminClassesClient({
     showToast(message || "ব্যাচের ক্লাস লিংক ও রুটিন আপডেট হয়েছে!");
   };
 
-  const cardCls = isLight
-    ? "bg-white border-slate-200 shadow-sm"
-    : "bg-slate-900 border-slate-800 shadow-xl";
-  const inputCls = `w-full px-3 py-2 rounded-xl border text-xs font-medium outline-hidden ${
-    isLight
-      ? "bg-white border-slate-300 text-slate-900 focus:border-amber-500"
-      : "bg-slate-950 border-slate-700 text-white focus:border-amber-500"
-  }`;
-  const labelCls = `block text-[11px] font-bold mb-1 ${isLight ? "text-slate-600" : "text-slate-400"}`;
-
   return (
-    <div className="space-y-6">
+    <div>
       {confirmDialog}
       <AdminToast toast={toast} onClose={hideToast} />
-      <DbErrorBanner message={loadError} isLight={isLight} onRetry={reload} retrying={reloading} />
 
-      {/* Header */}
-      <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
-        <div>
-          <div
-            className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold mb-2 border ${
-              isLight
-                ? "bg-amber-100 text-amber-900 border-amber-300"
-                : "bg-amber-500/10 border-amber-500/30 text-amber-300"
-            }`}
-          >
-            <CalendarDays className="w-3.5 h-3.5 text-amber-500" />
-            Class Schedule &amp; Live Links API
-          </div>
-          <h1 className={`text-xl sm:text-3xl font-black tracking-tight ${isLight ? "text-slate-900" : "text-white"}`}>
-            ক্লাস শিডিউল ম্যানেজার
-          </h1>
-          <p className={`text-xs sm:text-sm mt-1 font-medium ${isLight ? "text-slate-600" : "text-slate-400"}`}>
-            প্রতিটি ব্যাচের ক্লাসের তারিখ, সময়, ট্রেইনার, লাইভ মিট লিংক, রেকর্ডিং ও স্ট্যাটাস নিয়ন্ত্রণ করুন
-          </p>
-        </div>
-
-        <div className="flex flex-wrap items-center gap-2 shrink-0 w-full sm:w-auto">
-          {canCourses && (
-            <Link
-              href="/admin/courses"
-              className={`px-3 py-2.5 rounded-xl border text-xs font-bold flex items-center gap-1.5 ${
-                isLight
-                  ? "bg-white border-slate-300 text-slate-700 hover:bg-slate-50"
-                  : "bg-slate-900 border-slate-800 text-slate-300 hover:bg-slate-800"
-              }`}
-            >
-              <BookOpen className="w-4 h-4" /> কোর্স তালিকা
-            </Link>
-          )}
-          <button
-            type="button"
-            onClick={reload}
-            disabled={reloading}
-            className={`px-3 py-2.5 rounded-xl border text-xs font-bold flex items-center gap-1.5 cursor-pointer disabled:opacity-60 ${
-              isLight
-                ? "bg-white border-slate-300 text-slate-800 hover:bg-slate-50"
-                : "bg-slate-900 border-slate-800 text-slate-200 hover:bg-slate-800"
-            }`}
-          >
-            <RefreshCw className={`w-4 h-4 ${reloading ? "animate-spin" : ""}`} /> রিফ্রেশ
-          </button>
-          {mayCreate && (
-            <button
-              type="button"
-              onClick={openCreateModal}
-              disabled={courses.length === 0}
-              className="flex-1 sm:flex-none justify-center px-5 py-2.5 rounded-xl bg-gradient-to-r from-amber-500 to-amber-600 hover:from-amber-600 hover:to-amber-700 text-slate-950 font-black text-xs flex items-center gap-2 shadow-md shadow-amber-500/20 transition-all cursor-pointer disabled:opacity-50"
-            >
-              <Plus className="w-4 h-4" /> নতুন ক্লাস শিডিউল
-            </button>
-          )}
-        </div>
-      </div>
-
-      {/* Filters bar */}
-      <div className={`rounded-2xl border p-4 space-y-3 ${cardCls}`}>
-        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
-          {/* Course filter */}
-          <div className="flex flex-wrap items-center gap-2">
-            <select
-              value={courseFilter}
-              onChange={(e) => {
-                setCourseFilter(e.target.value);
-                setEditingLogistics(null);
-              }}
-              aria-label="কোর্স ফিল্টার"
-              className={`px-3.5 py-2 rounded-xl border text-xs font-bold outline-hidden ${
-                isLight
-                  ? "bg-slate-50 border-slate-300 text-slate-900"
-                  : "bg-slate-950 border-slate-800 text-white"
-              }`}
-            >
-              <option value="all">সকল কোর্স ({classes.length} ক্লাস)</option>
-              {courses.map((c) => (
-                <option key={c.courseId} value={c.courseId}>
-                  {c.name} ({c.courseId})
-                </option>
-              ))}
-            </select>
-
-            {/* Status filter tabs */}
-            <div
-              role="tablist"
-              aria-label="স্ট্যাটাস ফিল্টার"
-              className={`flex items-center gap-1 p-1 rounded-xl border overflow-x-auto max-w-full ${
-                isLight ? "bg-slate-100 border-slate-300" : "bg-slate-950 border-slate-800"
-              }`}
-            >
-              {FILTER_TABS.map((t) => {
-                const active = statusFilter === t.key;
-                return (
-                  <button
-                    key={t.key}
-                    type="button"
-                    role="tab"
-                    aria-selected={active}
-                    onClick={() => setStatusFilter(t.key)}
-                    className={`px-2.5 py-1.5 rounded-lg text-[11px] font-bold flex items-center gap-1 whitespace-nowrap cursor-pointer transition-colors ${
-                      active
-                        ? "bg-amber-500 text-slate-950 font-black"
-                        : isLight
-                          ? "text-slate-700 hover:bg-white"
-                          : "text-slate-400 hover:text-white"
-                    }`}
-                  >
-                    {t.label}
-                    <span
-                      className={`px-1.5 py-0.5 rounded-full font-mono text-[10px] ${
-                        active
-                          ? "bg-slate-950/15 text-slate-950"
-                          : isLight
-                            ? "bg-white text-slate-600"
-                            : "bg-slate-800 text-slate-300"
-                      }`}
-                    >
-                      {counts[t.key]}
-                    </span>
-                  </button>
-                );
-              })}
-            </div>
-          </div>
-
-          {/* Search */}
-          <div className="relative w-full lg:w-72">
-            <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
-            <input
-              type="search"
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              placeholder="সেশন, ট্রেইনার বা তারিখ খুঁজুন..."
-              className={`w-full pl-9 pr-3 py-2 rounded-xl border text-xs outline-hidden ${
-                isLight
-                  ? "bg-slate-50 border-slate-300 text-slate-900 focus:border-amber-500"
-                  : "bg-slate-950 border-slate-800 text-white focus:border-amber-500"
-              }`}
-            />
-          </div>
-        </div>
-
-        {/* Selected course quick logistics panel */}
-        {selectedCourse && (
-          <div
-            className={`mt-2 pt-3 border-t flex flex-col gap-3 ${
-              isLight ? "border-slate-200" : "border-slate-800"
-            }`}
-          >
-            {editingLogistics ? (
-              <form onSubmit={handleSaveLogistics} className="space-y-3">
-                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
-                  <div>
-                    <label className={labelCls}>ব্যাচ Google Meet / Zoom লিংক</label>
-                    <input
-                      type="url"
-                      value={editingLogistics.meetLink}
-                      onChange={(e) => setEditingLogistics({ ...editingLogistics, meetLink: e.target.value })}
-                      placeholder="https://meet.google.com/..."
-                      className={`${inputCls} font-mono`}
-                    />
-                  </div>
-                  <div>
-                    <label className={labelCls}>WhatsApp গ্রুপ লিংক</label>
-                    <input
-                      type="url"
-                      value={editingLogistics.whatsappLink}
-                      onChange={(e) => setEditingLogistics({ ...editingLogistics, whatsappLink: e.target.value })}
-                      placeholder="https://chat.whatsapp.com/..."
-                      className={`${inputCls} font-mono`}
-                    />
-                  </div>
-                  <div>
-                    <label className={labelCls}>ক্লাস রুটিন</label>
-                    <input
-                      type="text"
-                      value={editingLogistics.routine}
-                      onChange={(e) => setEditingLogistics({ ...editingLogistics, routine: e.target.value })}
-                      placeholder="রবিবার ও বৃহস্পতিবার (রাত ৮:০০)"
-                      className={inputCls}
-                    />
-                  </div>
-                  <div>
-                    <label className={labelCls}>ওরিয়েন্টেশন তারিখ</label>
-                    <input
-                      type="text"
-                      value={editingLogistics.orientationDate}
-                      onChange={(e) => setEditingLogistics({ ...editingLogistics, orientationDate: e.target.value })}
-                      className={inputCls}
-                    />
-                  </div>
-                  <div>
-                    <label className={labelCls}>ওরিয়েন্টেশন সময়</label>
-                    <input
-                      type="text"
-                      value={editingLogistics.orientationTime}
-                      onChange={(e) => setEditingLogistics({ ...editingLogistics, orientationTime: e.target.value })}
-                      className={inputCls}
-                    />
-                  </div>
-                </div>
-                <div className="flex justify-end gap-2">
-                  <button
-                    type="button"
-                    onClick={() => setEditingLogistics(null)}
-                    className={`px-3 py-1.5 rounded-xl border text-xs font-bold cursor-pointer ${
-                      isLight ? "bg-white border-slate-300 text-slate-700" : "bg-slate-800 border-slate-700 text-slate-300"
-                    }`}
-                  >
-                    বাতিল
-                  </button>
-                  <button
-                    type="submit"
-                    disabled={savingLogistics}
-                    className="px-4 py-1.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 text-xs font-black flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
-                  >
-                    <Save className="w-3.5 h-3.5" /> {savingLogistics ? "সংরক্ষণ হচ্ছে..." : "সংরক্ষণ করুন"}
-                  </button>
-                </div>
-              </form>
-            ) : (
-              <div className="flex flex-wrap items-center justify-between gap-3 text-xs">
-                <div className="flex flex-wrap items-center gap-x-5 gap-y-1.5">
-                  <span className="font-bold">
-                    রুটিন: <span className="font-medium opacity-80">{selectedCourse.routine || "—"}</span>
-                  </span>
-                  <span className="font-bold">
-                    ওরিয়েন্টেশন:{" "}
-                    <span className="font-medium opacity-80">
-                      {selectedCourse.orientationDate || "—"}
-                      {selectedCourse.orientationTime ? ` (${selectedCourse.orientationTime})` : ""}
-                    </span>
-                  </span>
-                  <span className="flex items-center gap-1">
-                    <Video className="w-3.5 h-3.5 text-blue-500" />
-                    {selectedCourse.meetLink ? (
-                      <a
-                        href={selectedCourse.meetLink}
-                        target="_blank"
-                        rel="noreferrer"
-                        className="font-mono text-blue-500 hover:underline truncate max-w-52"
-                      >
-                        {selectedCourse.meetLink}
-                      </a>
-                    ) : (
-                      <span className="opacity-60">ব্যাচ মিট লিংক নেই</span>
-                    )}
-                  </span>
-                  <span className="flex items-center gap-1">
-                    <MessageCircle className="w-3.5 h-3.5 text-emerald-500" />
-                    {selectedCourse.whatsappLink ? (
-                      <a
-                        href={selectedCourse.whatsappLink}
-                        target="_blank"
-                        rel="noreferrer"
-                        className="text-emerald-500 hover:underline"
-                      >
-                        WhatsApp গ্রুপ
-                      </a>
-                    ) : (
-                      <span className="opacity-60">WhatsApp লিংক নেই</span>
-                    )}
-                  </span>
-                </div>
-
-                {mayUpdate && (
-                  <button
-                    type="button"
-                    onClick={() =>
-                      setEditingLogistics({
-                        courseId: selectedCourse.courseId,
-                        meetLink: selectedCourse.meetLink || "",
-                        whatsappLink: selectedCourse.whatsappLink || "",
-                        routine: selectedCourse.routine || "",
-                        orientationDate: selectedCourse.orientationDate || "",
-                        orientationTime: selectedCourse.orientationTime || "",
-                      })
-                    }
-                    className={`px-3 py-1.5 rounded-xl border text-xs font-bold flex items-center gap-1.5 cursor-pointer ${
-                      isLight
-                        ? "bg-slate-100 hover:bg-slate-200 border-slate-300 text-slate-800"
-                        : "bg-slate-800 hover:bg-slate-700 border-slate-700 text-slate-200"
-                    }`}
-                  >
-                    <Edit className="w-3.5 h-3.5" /> ব্যাচ লিংক ও রুটিন সম্পাদনা
-                  </button>
-                )}
-              </div>
+      <PageHeader
+        title="ক্লাস শিডিউল"
+        sub={[span, `${bn(classes.length)}টি ক্লাস`].filter(Boolean).join(", ")}
+        actions={
+          <>
+            <Btn icon={RefreshCw} spin={reloading} onClick={reload} disabled={reloading} aria-label="শিডিউল আবার লোড করুন" title="শিডিউল আবার লোড করুন" className="ic max-sm:!flex-none" />
+            {mayUpdate && courses.length > 0 && (
+              <MoreMenu items={courses.map((c) => ({ icon: MessageCircle, label: courseShort(c), onSelect: () => openLogistics(c) }))}>
+                <button type="button" className="k-btn">
+                  <Link2 /> ব্যাচের লিংক
+                </button>
+              </MoreMenu>
             )}
-          </div>
-        )}
+            {mayCreate && (
+              <Btn v="p" icon={Plus} onClick={openCreateModal}>
+                নতুন ক্লাস
+              </Btn>
+            )}
+          </>
+        }
+      />
+      <DbErrorBanner message={loadError} onRetry={reload} retrying={reloading} />
+
+      <div className="mb-5 flex flex-wrap items-end gap-x-4 gap-y-3">
+        <Tabs label="ক্লাসের অবস্থা" value={tab} onChange={setTab} items={TABS.map((t) => ({ ...t, count: counts[t.id] }))} className="min-w-0 flex-1 basis-80" />
+        <div className="flex w-full gap-2.5 lg:w-auto">
+          <select aria-label="ব্যাচ" value={courseFilter} onChange={(e) => setCourseFilter(e.target.value)} className="k-inp !w-36 shrink-0">
+            <option value="all">সব ব্যাচ</option>
+            {courses.map((c) => (
+              <option key={c.courseId} value={c.courseId}>
+                {courseShort(c)}
+              </option>
+            ))}
+          </select>
+          <SearchBox value={search} onChange={setSearch} placeholder="ক্লাস বা ট্রেইনার" className="min-w-0 flex-1 lg:w-60" />
+        </div>
       </div>
 
-      {/* Schedule List */}
-      {visibleClasses.length === 0 ? (
-        <div className={`rounded-3xl border p-12 text-center space-y-2 ${cardCls}`}>
-          <CalendarDays className="w-10 h-10 mx-auto text-slate-500" />
-          <p className={`text-sm font-bold ${isLight ? "text-slate-800" : "text-slate-200"}`}>
-            কোনো ক্লাস শিডিউল পাওয়া যায়নি
-          </p>
-          <p className="text-xs text-slate-500">
-            ফিল্টার পরিবর্তন করুন অথবা “নতুন ক্লাস শিডিউল” বাটনে ক্লিক করে নতুন সেশন যুক্ত করুন।
-          </p>
+      {visible.length === 0 ? (
+        <div className="k-card">
+          <Empty
+            icon={CalendarDays}
+            title={q ? "এই নামে কোনো ক্লাস নেই" : EMPTY_TEXT[tab]}
+            action={q ? <Btn onClick={() => setSearch("")}>খোঁজা মুছুন</Btn> : tab === "all" && mayCreate ? <Btn v="p" icon={Plus} onClick={openCreateModal}>প্রথম ক্লাস যোগ করুন</Btn> : null}
+          />
         </div>
       ) : (
-        <div className="space-y-3">
-          {visibleClasses.map((item) => {
-            const st = statusStyle(item.sessionStatus, isLight);
-            const StatusIcon = st.Icon;
+        <Timeline>
+          {visible.flatMap((row, i) => {
+            const { item, when, name, state } = row;
+            const prev = visible[i - 1];
+            const month = when ? monthYear(when.at) : "";
+            const newMonth = i === 0 || month !== (prev.when ? monthYear(prev.when.at) : "");
+            const held = state === "held";
+            const current = row === nextRow;
+            const off = state === "postponed" || state === "cancelled";
+            const hasLink = Boolean(usableLink(item.effectiveMeetLink));
+            const hasRecording = Boolean(usableLink(item.recordingUrl));
             const working = busyId === item.id;
-
-            return (
-              <div
-                key={item.id}
-                className={`rounded-2xl border p-4 sm:p-5 transition-all ${cardCls} ${
-                  item.sessionStatus === "live" ? "ring-1 ring-rose-500/50" : ""
-                }`}
-              >
-                <div className="flex flex-col lg:flex-row lg:items-start justify-between gap-4">
-                  <div className="min-w-0 flex-1 space-y-2">
-                    <div className="flex flex-wrap items-center gap-2">
-                      <span className="px-2.5 py-0.5 rounded-md font-mono text-[10px] font-black bg-amber-500 text-slate-950">
-                        {item.courseId}
-                      </span>
-                      <span
-                        className={`px-2.5 py-0.5 rounded-full font-mono text-[10px] font-bold border ${
-                          isLight
-                            ? "bg-slate-100 text-slate-700 border-slate-300"
-                            : "bg-slate-950 text-amber-300 border-slate-700"
-                        }`}
-                      >
-                        #{item.moduleNo} · {item.sessionBadge}
-                      </span>
-                      <span
-                        className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-bold border ${st.cls}`}
-                      >
-                        <StatusIcon className="w-3 h-3" /> {st.label}
-                      </span>
-                    </div>
-
-                    <div>
-                      <h3 className={`text-sm sm:text-base font-black leading-snug ${isLight ? "text-slate-900" : "text-white"}`}>
-                        {item.title}
-                      </h3>
-                      {item.subtitle && item.subtitle !== item.title && (
-                        <p className={`text-xs mt-0.5 ${isLight ? "text-slate-600" : "text-slate-400"}`}>{item.subtitle}</p>
-                      )}
-                    </div>
-
-                    <div className={`flex flex-wrap items-center gap-x-4 gap-y-1.5 text-xs ${isLight ? "text-slate-700" : "text-slate-300"}`}>
-                      <span className="inline-flex items-center gap-1 font-semibold">
-                        <Calendar className="w-3.5 h-3.5 text-amber-500" />
-                        {item.sessionDate || item.liveDate || "তারিখ নির্ধারিত নয়"}
-                      </span>
-                      {item.sessionTime && (
-                        <span className="inline-flex items-center gap-1 font-mono text-[11px]">
-                          <Clock className="w-3.5 h-3.5 text-amber-500" />
-                          {item.sessionTime}
-                        </span>
-                      )}
-                      {item.duration && (
-                        <span className="inline-flex items-center gap-1 text-[11px] opacity-80">
-                          <Hourglass className="w-3.5 h-3.5" /> {item.duration}
-                        </span>
-                      )}
-                      {item.trainerName && (
-                        <span className="inline-flex items-center gap-1">
-                          <UserCheck className="w-3.5 h-3.5 text-indigo-400" />
-                          <span className="font-semibold">{item.trainerName}</span>
-                          {item.trainerRole && <span className="opacity-70">({item.trainerRole})</span>}
-                        </span>
-                      )}
-                    </div>
-
-                    {/* Links strip */}
-                    <div className="flex flex-wrap items-center gap-3 text-[11px] pt-1">
-                      {item.meetLink ? (
-                        <a
-                          href={item.meetLink}
-                          target="_blank"
-                          rel="noreferrer"
-                          className="inline-flex items-center gap-1 font-semibold text-blue-500 hover:underline"
-                        >
-                          <Video className="w-3.5 h-3.5" /> সেশন মিট লিংক <ExternalLink className="w-3 h-3" />
-                        </a>
-                      ) : item.courseMeetLink ? (
-                        <a
-                          href={item.courseMeetLink}
-                          target="_blank"
-                          rel="noreferrer"
-                          className="inline-flex items-center gap-1 text-slate-400 hover:text-blue-400 hover:underline"
-                        >
-                          <Video className="w-3.5 h-3.5" /> ব্যাচ মিট লিংক ব্যবহার হবে <ExternalLink className="w-3 h-3" />
-                        </a>
-                      ) : (
-                        <span className="inline-flex items-center gap-1 text-slate-500">
-                          <Video className="w-3.5 h-3.5" /> মিট লিংক যুক্ত নেই
-                        </span>
-                      )}
-
-                      {item.recordingUrl && (
-                        <a
-                          href={item.recordingUrl}
-                          target="_blank"
-                          rel="noreferrer"
-                          className="inline-flex items-center gap-1 font-semibold text-emerald-500 hover:underline"
-                        >
-                          <PlayCircle className="w-3.5 h-3.5" /> রেকর্ডিং লিংক <ExternalLink className="w-3 h-3" />
-                        </a>
-                      )}
-                    </div>
+            const openField = linkFor?.id === item.id ? linkFor.field : current && !hasLink && mayUpdate ? "meetLink" : null;
+            const day = when ? relDay(when.at, now) : "";
+            return [
+              newMonth && <TimelineMonth key={`m-${item.id}`} at={when?.at} />,
+              <TimelineRow key={item.id} at={when?.at} now={now} held={held} current={current}>
+                <div className="flex flex-wrap items-start gap-x-3 gap-y-2.5" aria-busy={working}>
+                  <div className="min-w-0 flex-[1_1_16rem]">
+                    <p className="text-sm">
+                      <b className={`font-semibold ${/WOMEN/.test(item.courseId) || item.courseTrack === "women" ? "text-sun-ink" : "text-brand"}`}>{["TOT-MEN", "TOT-WOMEN-014"].includes(item.courseId) ? batchShort(item.courseId) : item.courseName}</b>
+                      <span className="ml-2.5 text-ink-2">{clockRange(when) || toBn(item.sessionTime) || "সময় ঠিক হয়নি"}</span>
+                    </p>
+                    <h3 className={`text-[1.0625rem] font-bold leading-snug ${state === "cancelled" ? "text-ink-2 line-through" : ""}`}>{item.title}</h3>
+                    <p className="k-meta">{[name, item.trainerName || "ট্রেইনার ঠিক হয়নি"].join(", ")}</p>
                   </div>
-
-                  {/* Right actions */}
-                  <div className="flex flex-wrap items-center gap-2 shrink-0">
-                    {mayUpdate && (
-                      <select
-                        value={item.sessionStatus || ""}
-                        disabled={working}
-                        aria-label="ক্লাস স্ট্যাটাস পরিবর্তন"
-                        onChange={(e) => handleQuickStatus(item, e.target.value)}
-                        className={`px-2.5 py-1.5 rounded-xl border text-[11px] font-bold cursor-pointer disabled:opacity-50 ${
-                          isLight
-                            ? "bg-slate-50 border-slate-300 text-slate-800"
-                            : "bg-slate-950 border-slate-700 text-slate-200"
-                        }`}
-                      >
-                        {STATUS_OPTIONS.map((opt) => (
-                          <option key={opt.value} value={opt.value}>
-                            {opt.label}
-                          </option>
-                        ))}
-                      </select>
+                  <div className="flex flex-wrap items-center gap-2">
+                    {state === "live" ? (
+                      <Chip tone="r" icon={Radio}>এখন চলছে</Chip>
+                    ) : off ? (
+                      <Chip tone="a">{state === "postponed" ? "স্থগিত" : "বাতিল"}</Chip>
+                    ) : held ? (
+                      <Chip>শেষ হয়েছে</Chip>
+                    ) : current && (day === "আজ" || day === "আগামীকাল") ? (
+                      <Chip tone="b" icon={Clock}>{day}</Chip>
+                    ) : (
+                      <Chip>{when ? "নির্ধারিত" : "তারিখ নেই"}</Chip>
                     )}
-
-                    {mayUpdate && (
-                      <button
-                        type="button"
-                        onClick={() => openEditModal(item)}
-                        disabled={working}
-                        className={`px-3 py-1.5 rounded-xl border text-xs font-bold flex items-center gap-1.5 cursor-pointer disabled:opacity-50 ${
-                          isLight
-                            ? "bg-slate-100 hover:bg-slate-200 border-slate-300 text-slate-800"
-                            : "bg-slate-800 hover:bg-slate-700 border-slate-700 text-slate-200"
-                        }`}
-                      >
-                        <Edit className="w-3.5 h-3.5" /> এডিট
-                      </button>
-                    )}
-
-                    {isSuper && (
-                      <button
-                        type="button"
-                        onClick={() => handleDeleteClass(item)}
-                        disabled={working}
-                        title="ক্লাস মুছুন"
-                        className="p-2 rounded-xl border border-rose-500/30 bg-rose-500/10 text-rose-500 hover:bg-rose-500/20 cursor-pointer disabled:opacity-50"
-                      >
-                        <Trash2 className="w-3.5 h-3.5" />
-                      </button>
-                    )}
+                    {held && hasRecording && <Chip tone="g" icon={Film}>রেকর্ডিং আছে</Chip>}
+                    {!held && !off && (hasLink ? <Chip tone="g" icon={Video}>লিংক আছে</Chip> : !current && <Chip tone="a">লিংক নেই</Chip>)}
+                    {mayUpdate && <Btn size="sm" icon={Pencil} className="ic" onClick={() => openEditModal(item)} aria-label={`${item.title}: এডিট করুন`} title="এডিট করুন" />}
+                    <MoreMenu
+                      label={`${item.title}: আরও কাজ`}
+                      items={[
+                        hasLink && { icon: Video, label: "মিট লিংক খুলুন", href: item.effectiveMeetLink },
+                        hasRecording && { icon: Film, label: "রেকর্ডিং দেখুন", href: item.recordingUrl },
+                        mayUpdate && { icon: Link2, label: item.meetLink ? "মিট লিংক বদলান" : "আলাদা মিট লিংক দিন", onSelect: () => setLinkFor({ id: item.id, field: "meetLink" }) },
+                        mayUpdate && { icon: Film, label: hasRecording ? "রেকর্ডিং বদলান" : "রেকর্ডিং যোগ করুন", onSelect: () => setLinkFor({ id: item.id, field: "recordingUrl" }) },
+                        mayUpdate && item.sessionStatus !== "live" && !held && { icon: Radio, label: "এখন চলছে দেখান", disabled: working, onSelect: () => handleQuickStatus(item, "live") },
+                        mayUpdate && !held && { icon: CircleCheck, label: "শেষ হয়েছে দেখান", disabled: working, onSelect: () => handleQuickStatus(item, "completed") },
+                        mayUpdate && !off && !held && { icon: CalendarX2, label: "স্থগিত করুন", disabled: working, onSelect: () => handleQuickStatus(item, "postponed") },
+                        mayUpdate && item.sessionStatus && { icon: RotateCcw, label: "তারিখ অনুযায়ী দেখান", disabled: working, onSelect: () => handleQuickStatus(item, "") },
+                        isSuper && { icon: Trash2, label: "ক্লাস মুছে ফেলুন", danger: true, disabled: working, onSelect: () => handleDeleteClass(item) },
+                      ]}
+                    />
                   </div>
                 </div>
-              </div>
-            );
+
+                {openField && (
+                  <div className="mt-4">
+                    <LinkForm
+                      key={openField}
+                      icon={openField === "meetLink" ? Video : Film}
+                      label={openField === "meetLink" ? "Google Meet বা Zoom লিংক" : "রেকর্ডিং লিংক"}
+                      placeholder={openField === "meetLink" ? "Google Meet বা Zoom লিংক দিন" : "রেকর্ডিং লিংক দিন"}
+                      initial={openField === "meetLink" ? item.meetLink : item.recordingUrl}
+                      hint={openField === "meetLink" ? "লিংক দিলেই এই ব্যাচের ট্রেইনিদের ক্লাস পেজে বাটন চালু হবে।" : "ট্রেইনিরা ক্লাস পেজ থেকে দেখতে পারবেন।"}
+                      onSave={(url) => saveLink(item, openField, url)}
+                      onCancel={linkFor?.id === item.id ? () => setLinkFor(null) : null}
+                    />
+                  </div>
+                )}
+                {held && !hasRecording && !openField && mayUpdate && (
+                  <div className="mt-3 flex flex-wrap items-center justify-between gap-3 border-t border-line-2 pt-3">
+                    <span className="k-meta">রেকর্ডিং এখনো যোগ হয়নি</span>
+                    <Btn size="sm" icon={Film} onClick={() => setLinkFor({ id: item.id, field: "recordingUrl" })}>
+                      রেকর্ডিং যোগ করুন
+                    </Btn>
+                  </div>
+                )}
+              </TimelineRow>,
+            ];
           })}
-        </div>
+        </Timeline>
       )}
 
-      {/* ADD / EDIT CLASS MODAL */}
+      {/* Links and routine shared by every class of a batch */}
+      {editingLogistics && (
+        <Modal
+          title="ব্যাচের লিংক ও রুটিন"
+          sub={courseShort(courses.find((c) => c.courseId === editingLogistics.courseId))}
+          width="max-w-xl"
+          onClose={() => setEditingLogistics(null)}
+          footer={
+            <>
+              <Btn onClick={() => setEditingLogistics(null)}>বাতিল</Btn>
+              <Btn v="p" type="submit" form="logistics-form" disabled={savingLogistics}>
+                {savingLogistics ? "সংরক্ষণ হচ্ছে…" : "সংরক্ষণ করুন"}
+              </Btn>
+            </>
+          }
+        >
+          <form id="logistics-form" onSubmit={handleSaveLogistics} className="grid gap-4 sm:grid-cols-2">
+            {[
+              { f: "meetLink", label: "Google Meet বা Zoom লিংক", type: "url", placeholder: "https://meet.google.com/…", className: "sm:col-span-2", hint: "যে ক্লাসের আলাদা লিংক নেই, সেগুলোতে এটি ব্যবহার হবে।" },
+              { f: "whatsappLink", label: "WhatsApp গ্রুপ লিংক", type: "url", placeholder: "https://chat.whatsapp.com/…", className: "sm:col-span-2" },
+              { f: "routine", label: "ক্লাস রুটিন", className: "sm:col-span-2" },
+              { f: "orientationDate", label: "ওরিয়েন্টেশনের তারিখ" },
+              { f: "orientationTime", label: "ওরিয়েন্টেশনের সময়" },
+            ].map(({ f, ...field }) => (
+              <FormField key={f} {...field} value={editingLogistics[f]} onChange={(v) => setEditingLogistics({ ...editingLogistics, [f]: v })} />
+            ))}
+          </form>
+        </Modal>
+      )}
+
+      {/* New / edit class */}
       {form && (
-        <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4 overflow-y-auto">
-          <div
-            role="dialog"
-            aria-modal="true"
-            className={`rounded-3xl p-6 max-w-2xl w-full shadow-2xl space-y-4 my-8 border ${
-              isLight ? "bg-white border-slate-200" : "bg-slate-900 border-slate-800"
-            }`}
-          >
-            <div className={`flex items-center justify-between border-b pb-3 ${isLight ? "border-slate-200" : "border-slate-800"}`}>
-              <h2 className={`text-base font-black ${isLight ? "text-slate-900" : "text-white"}`}>
-                {form.mode === "edit" ? "ক্লাস শিডিউল সম্পাদনা করুন" : "নতুন ক্লাস শিডিউল যুক্ত করুন"}
-              </h2>
-              <button
-                type="button"
-                onClick={() => setForm(null)}
-                className="p-1 text-slate-400 hover:text-white cursor-pointer"
-                aria-label="বন্ধ করুন"
-              >
-                <X className="w-5 h-5" />
-              </button>
-            </div>
-
-            <form onSubmit={handleSaveClass} className="space-y-3.5 text-xs">
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                <div className="sm:col-span-2">
-                  <label className={labelCls}>কোর্স / ব্যাচ *</label>
-                  <select
-                    value={form.courseId}
-                    disabled={form.mode === "edit"}
-                    onChange={(e) => {
-                      const cid = e.target.value;
-                      const n = nextModuleNoFor(cid);
-                      setForm({
-                        ...form,
-                        courseId: cid,
-                        moduleNo: n,
-                        sessionBadge: `SESSION ${String(n).padStart(2, "0")}`,
-                      });
-                    }}
-                    className={inputCls}
-                    required
-                  >
-                    <option value="">— কোর্স নির্বাচন করুন —</option>
-                    {courses.map((c) => (
-                      <option key={c.courseId} value={c.courseId}>
-                        {c.name} ({c.courseId})
-                      </option>
-                    ))}
-                  </select>
-                </div>
-
-                <div>
-                  <label className={labelCls}>সেশন নম্বর *</label>
-                  <input
-                    type="number"
-                    min="1"
-                    max="999"
-                    value={form.moduleNo}
-                    onChange={(e) => setForm({ ...form, moduleNo: e.target.value })}
-                    className={`${inputCls} font-mono font-bold`}
-                    required
-                  />
-                </div>
-              </div>
-
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <div>
-                  <label className={labelCls}>সেশন ব্যাজ</label>
-                  <input
-                    type="text"
-                    value={form.sessionBadge}
-                    onChange={(e) => setForm({ ...form, sessionBadge: e.target.value })}
-                    placeholder="SESSION 01 / ORIENTATION"
-                    className={`${inputCls} font-mono font-bold`}
-                  />
-                </div>
-                <div>
-                  <label className={labelCls}>স্ট্যাটাস</label>
-                  <select
-                    value={form.sessionStatus}
-                    onChange={(e) => setForm({ ...form, sessionStatus: e.target.value })}
-                    className={inputCls}
-                  >
-                    {STATUS_OPTIONS.map((opt) => (
-                      <option key={opt.value} value={opt.value}>
-                        {opt.label}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-              </div>
-
-              <div>
-                <label className={labelCls}>ক্লাসের শিরোনাম *</label>
-                <input
-                  type="text"
-                  value={form.title}
-                  onChange={(e) => setForm({ ...form, title: e.target.value })}
-                  placeholder="যেমন: Modern Tajweed & Visual Makhraj Delivery Techniques"
-                  className={`${inputCls} font-bold`}
-                  required
-                />
-              </div>
-
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <div>
-                  <label className={labelCls}>ক্লাসের তারিখ (Date)</label>
-                  <input
-                    type="date"
-                    value={form.sessionIso}
-                    onChange={(e) =>
-                      setForm({
-                        ...form,
-                        sessionIso: e.target.value,
-                        sessionDate: formatSessionDate(e.target.value),
-                      })
-                    }
-                    className={inputCls}
-                  />
-                  {form.sessionDate && <p className="text-[11px] text-slate-500 mt-1">সংরক্ষিত হবে: {form.sessionDate}</p>}
-                </div>
-
-                <div>
-                  <label className={labelCls}>ক্লাসের সময় (শুরু ও শেষ)</label>
-                  <div className="grid grid-cols-2 gap-2">
-                    <input
-                      type="time"
-                      aria-label="শুরুর সময়"
-                      value={form.sessionStart}
-                      onChange={(e) =>
-                        setForm({
-                          ...form,
-                          sessionStart: e.target.value,
-                          sessionTime: formatSessionTime(e.target.value, form.sessionEnd),
-                        })
-                      }
-                      className={inputCls}
-                    />
-                    <input
-                      type="time"
-                      aria-label="শেষ সময়"
-                      value={form.sessionEnd}
-                      onChange={(e) =>
-                        setForm({
-                          ...form,
-                          sessionEnd: e.target.value,
-                          sessionTime: formatSessionTime(form.sessionStart, e.target.value),
-                        })
-                      }
-                      className={inputCls}
-                    />
-                  </div>
-                  {form.sessionTime && <p className="text-[11px] text-slate-500 mt-1">সংরক্ষিত হবে: {form.sessionTime}</p>}
-                </div>
-              </div>
-
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                <div>
-                  <label className={labelCls}>ট্রেইনার</label>
-                  <select
-                    value={form.trainerName}
-                    onChange={(e) => {
-                      const picked = instructors.find((i) => i.fullName === e.target.value);
-                      setForm({
-                        ...form,
-                        trainerName: e.target.value,
-                        trainerRole: picked?.designation || form.trainerRole,
-                      });
-                    }}
-                    className={inputCls}
-                  >
-                    <option value="">— নির্বাচন করুন —</option>
-                    {instructors.map((i) => (
-                      <option key={i._id} value={i.fullName}>
-                        {i.fullName}
-                      </option>
-                    ))}
-                    {form.trainerName && !instructors.some((i) => i.fullName === form.trainerName) && (
-                      <option value={form.trainerName}>{form.trainerName}</option>
-                    )}
-                  </select>
-                </div>
-                <div>
-                  <label className={labelCls}>ট্রেইনার পদবি</label>
-                  <input
-                    type="text"
-                    value={form.trainerRole}
-                    onChange={(e) => setForm({ ...form, trainerRole: e.target.value })}
-                    placeholder="Senior Trainer"
-                    className={inputCls}
-                  />
-                </div>
-                <div>
-                  <label className={labelCls}>সময়কাল</label>
-                  <input
-                    type="text"
-                    value={form.duration}
-                    onChange={(e) => setForm({ ...form, duration: e.target.value })}
-                    placeholder="১ ঘণ্টা ৩০ মিনিট"
-                    className={inputCls}
-                  />
-                </div>
-              </div>
-
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <div>
-                  <label className={labelCls}>আলাদা ক্লাস মিট লিংক (ঐচ্ছিক, https://)</label>
-                  <input
-                    type="url"
-                    value={form.meetLink}
-                    onChange={(e) => setForm({ ...form, meetLink: e.target.value })}
-                    placeholder="খালি রাখলে ব্যাচের ডিফল্ট লিংক ব্যবহৃত হবে"
-                    className={`${inputCls} font-mono`}
-                  />
-                </div>
-                <div>
-                  <label className={labelCls}>রেকর্ডেড ক্লাস লিংক (ঐচ্ছিক, https://)</label>
-                  <input
-                    type="url"
-                    value={form.recordingUrl}
-                    onChange={(e) => setForm({ ...form, recordingUrl: e.target.value })}
-                    placeholder="https://drive.google.com/... বা YouTube"
-                    className={`${inputCls} font-mono`}
-                  />
-                </div>
-              </div>
-
-              <div>
-                <label className={labelCls}>টপিকসমূহ (কমা বা নতুন লাইন দিয়ে আলাদা করুন)</label>
-                <input
-                  type="text"
-                  value={form.topicsText}
-                  onChange={(e) => setForm({ ...form, topicsText: e.target.value })}
-                  placeholder="Online Pedagogy, Student Psychology, Tajweed"
-                  className={inputCls}
-                />
-              </div>
-
-              <div>
-                <label className={labelCls}>বিবরণ (ঐচ্ছিক)</label>
-                <textarea
-                  rows={2}
-                  value={form.description}
-                  onChange={(e) => setForm({ ...form, description: e.target.value })}
-                  placeholder="এই ক্লাসে কী কী আলোচনা হবে..."
-                  className={`${inputCls} resize-none`}
-                />
-              </div>
-
-              <div className={`pt-3 border-t flex justify-end gap-2 ${isLight ? "border-slate-200" : "border-slate-800"}`}>
-                <button
-                  type="button"
-                  onClick={() => setForm(null)}
-                  className={`px-4 py-2 rounded-xl border text-xs font-bold cursor-pointer ${
-                    isLight ? "bg-white border-slate-300 text-slate-700" : "bg-slate-800 border-slate-700 text-slate-300"
-                  }`}
-                >
-                  বাতিল
-                </button>
-                <button
-                  type="submit"
-                  disabled={saving}
-                  className="px-5 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-black text-xs cursor-pointer disabled:opacity-50"
-                >
-                  {saving ? "সংরক্ষণ হচ্ছে..." : form.mode === "edit" ? "✓ আপডেট করুন" : "✓ শিডিউল যুক্ত করুন"}
-                </button>
-              </div>
-            </form>
-          </div>
-        </div>
+        <Modal
+          title={form.mode === "edit" ? "ক্লাস এডিট করুন" : "নতুন ক্লাস"}
+          sub={form.mode === "edit" ? courseShort(courses.find((c) => c.courseId === form.courseId)) : null}
+          width="max-w-2xl"
+          onClose={() => setForm(null)}
+          footer={
+            <>
+              <Btn onClick={() => setForm(null)}>বাতিল</Btn>
+              <Btn v="p" type="submit" form="class-form" disabled={saving}>
+                {saving ? "সংরক্ষণ হচ্ছে…" : form.mode === "edit" ? "সংরক্ষণ করুন" : "ক্লাস যোগ করুন"}
+              </Btn>
+            </>
+          }
+        >
+          <form id="class-form" onSubmit={handleSaveClass} className="grid gap-4 sm:grid-cols-6">
+            {form.mode === "create" && (
+              <FormField
+                label="ব্যাচ"
+                required
+                className="sm:col-span-6"
+                value={form.courseId}
+                onChange={(cid) => {
+                  const n = nextModuleNoFor(cid);
+                  setForm({ ...form, courseId: cid, moduleNo: n, sessionBadge: `SESSION ${String(n).padStart(2, "0")}` });
+                }}
+                options={[["", "বেছে নিন"], ...courses.map((c) => [c.courseId, `${c.name} (${c.courseId})`])]}
+              />
+            )}
+            <FormField label="ক্লাসের বিষয়" required className="sm:col-span-6" value={form.title} onChange={(v) => setForm({ ...form, title: v })} />
+            <FormField
+              label="তারিখ"
+              type="date"
+              className="sm:col-span-2"
+              value={form.sessionIso}
+              onChange={(v) => setForm({ ...form, sessionIso: v, sessionDate: formatSessionDate(v) })}
+              hint={form.sessionDate || null}
+            />
+            <FormField label="শুরু" type="time" className="sm:col-span-2" value={form.sessionStart} onChange={(v) => setForm({ ...form, sessionStart: v, sessionTime: formatSessionTime(v, form.sessionEnd) })} hint={form.sessionTime || null} />
+            <FormField label="শেষ" type="time" className="sm:col-span-2" value={form.sessionEnd} onChange={(v) => setForm({ ...form, sessionEnd: v, sessionTime: formatSessionTime(form.sessionStart, v) })} />
+            <FormField
+              label="ট্রেইনার"
+              className="sm:col-span-3"
+              value={form.trainerName}
+              onChange={(v) => setForm({ ...form, trainerName: v, trainerRole: instructors.find((i) => i.fullName === v)?.designation || form.trainerRole })}
+              options={[
+                ["", "বেছে নিন"],
+                ...instructors.map((i) => [i.fullName, i.fullName]),
+                ...(form.trainerName && !instructors.some((i) => i.fullName === form.trainerName) ? [[form.trainerName, form.trainerName]] : []),
+              ]}
+            />
+            <FormField label="ট্রেইনারের পদবি" className="sm:col-span-3" value={form.trainerRole} onChange={(v) => setForm({ ...form, trainerRole: v })} />
+            <FormField label="সেশন নম্বর" type="number" min="1" required className="sm:col-span-2" value={form.moduleNo} onChange={(v) => setForm({ ...form, moduleNo: v })} />
+            <FormField label="সেশনের নাম" className="sm:col-span-2" value={form.sessionBadge} onChange={(v) => setForm({ ...form, sessionBadge: v })} />
+            <FormField label="কতক্ষণ" className="sm:col-span-2" value={form.duration} onChange={(v) => setForm({ ...form, duration: v })} />
+            <FormField label="মিট লিংক" type="url" placeholder="https://meet.google.com/…" className="sm:col-span-3" value={form.meetLink} onChange={(v) => setForm({ ...form, meetLink: v })} hint="খালি রাখলে ব্যাচের লিংক ব্যবহার হবে।" />
+            <FormField label="রেকর্ডিং লিংক" type="url" placeholder="https://drive.google.com/…" className="sm:col-span-3" value={form.recordingUrl} onChange={(v) => setForm({ ...form, recordingUrl: v })} />
+            <FormField label="ক্লাসের অবস্থা" className="sm:col-span-6" value={form.sessionStatus} onChange={(v) => setForm({ ...form, sessionStatus: v })} options={STATUS_OPTIONS} />
+            <FormField label="যা শেখানো হবে" rows={2} className="sm:col-span-6" value={form.topicsText} onChange={(v) => setForm({ ...form, topicsText: v })} hint="প্রতিটি বিষয় কমা বা নতুন লাইন দিয়ে আলাদা করুন।" />
+            <FormField label="বিবরণ" rows={2} className="sm:col-span-6" value={form.description} onChange={(v) => setForm({ ...form, description: v })} />
+          </form>
+        </Modal>
       )}
     </div>
   );

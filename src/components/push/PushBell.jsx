@@ -6,23 +6,23 @@ import { usePushNotifications } from "./usePushNotifications";
 
 /**
  * Header bell: shows whether this device gets push notifications and lets the user turn them
- * on/off or send a test. `variant` "panel" = admin/instructor gradient header, "tot" = trainee header.
+ * on/off or send a test. `variant` "panel" = admin/instructor page header, "tot" = trainee header.
  * `topics` names what this account is notified about (shown in the explanation).
  */
 
 const STYLES = {
   panel: {
-    button: "panel-glass size-10 rounded-2xl lg:size-9 lg:rounded-xl",
+    button: "k-btn ic",
     popover: "border border-border bg-popover text-popover-foreground",
     muted: "text-muted-foreground",
     secondary: "border border-border hover:bg-accent",
-    top: "top-[calc(3.75rem+env(safe-area-inset-top))]",
+    top: "top-[calc(4rem+env(safe-area-inset-top))]",
   },
   tot: {
-    button: "size-10 rounded-full border border-slate-800 bg-slate-900 text-slate-200 hover:text-white",
-    popover: "border border-slate-700 bg-slate-900 text-slate-100",
-    muted: "text-slate-400",
-    secondary: "border border-slate-700 hover:bg-slate-800",
+    button: "k-btn ic",
+    popover: "border border-line bg-surface text-ink",
+    muted: "text-ink-2",
+    secondary: "border border-line hover:bg-sunk",
     top: "top-[calc(4.5rem+env(safe-area-inset-top))]",
   },
 };
@@ -32,7 +32,7 @@ const DOT = { on: "bg-emerald-400", off: "bg-amber-400", denied: "bg-rose-400", 
 function describe(status, topics) {
   switch (status) {
     case "on":
-      return ["নোটিফিকেশন চালু আছে", `${topics} — এই ডিভাইসে সাথে সাথে পাবেন, অ্যাপ বা ব্রাউজার বন্ধ থাকলেও।`];
+      return ["নোটিফিকেশন চালু আছে", `${topics} এই ডিভাইসে সাথে সাথে পাবেন, অ্যাপ বা ব্রাউজার বন্ধ থাকলেও।`];
     case "off":
       return ["নোটিফিকেশন চালু করুন", `চালু করলে ${topics} এই ফোন / কম্পিউটারে সাথে সাথে পৌঁছে যাবে।`];
     case "denied":
@@ -90,7 +90,7 @@ export default function PushBell({ variant = "panel", topics = "নতুন ন
         className={`relative inline-flex cursor-pointer items-center justify-center transition-transform active:scale-95 ${s.button}`}
       >
         <Icon className="size-[18px]" />
-        {DOT[status] && <span className={`absolute right-1.5 top-1.5 size-2 rounded-full ring-2 ring-white/70 ${DOT[status]}`} />}
+        {DOT[status] && <span className={`absolute right-1.5 top-1.5 size-2 rounded-full ring-2 ring-surface ${DOT[status]}`} />}
       </button>
 
       {open && (
@@ -102,7 +102,7 @@ export default function PushBell({ variant = "panel", topics = "নতুন ন
           <div className="flex items-start gap-3">
             <span
               className={`flex size-10 shrink-0 items-center justify-center rounded-xl ${
-                status === "on" ? "bg-emerald-500/15 text-emerald-500" : status === "denied" ? "bg-rose-500/15 text-rose-500" : "bg-violet-500/15 text-violet-500"
+                status === "on" ? "bg-emerald-500/15 text-emerald-500" : status === "denied" ? "bg-rose-500/15 text-rose-500" : "bg-brand-soft text-brand"
               }`}
             >
               <Icon className="size-5" />
@@ -145,7 +145,7 @@ export default function PushBell({ variant = "panel", topics = "নতুন ন
                   type="button"
                   onClick={enable}
                   disabled={busy}
-                  className="flex h-11 cursor-pointer items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-violet-500 to-violet-600 text-sm font-bold text-white shadow-md shadow-violet-600/30 disabled:opacity-60"
+                  className="flex h-11 cursor-pointer items-center justify-center gap-2 rounded-xl bg-brand text-sm font-bold text-brand-ink disabled:opacity-60"
                 >
                   {busy ? <Loader2 className="size-4 animate-spin" /> : <Bell className="size-4" />} নোটিফিকেশন চালু করুন
                 </button>

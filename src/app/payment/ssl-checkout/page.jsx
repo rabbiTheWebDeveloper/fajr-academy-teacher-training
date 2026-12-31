@@ -3,7 +3,12 @@
 import { useEffect, useMemo, useState, Suspense } from 'react'
 import { useSearchParams } from 'next/navigation'
 import Link from 'next/link'
-import { ShieldCheck, Lock, ArrowRight, ArrowLeft, AlertCircle, CheckCircle2, Mail, KeyRound } from 'lucide-react'
+import { AlertCircle, Lock } from 'lucide-react'
+import FormField from '@/components/panel/FormField'
+import Choice from '@/components/kit/Choice'
+import PasswordField from '@/components/kit/PasswordField'
+import { Btn, KV, Note, bn, taka } from '@/components/kit'
+import { courseShort } from '@/lib/batch'
 
 /**
  * Checkout for an EXISTING account (a signed-in trainee buying a course, or an account
@@ -12,8 +17,6 @@ import { ShieldCheck, Lock, ArrowRight, ArrowLeft, AlertCircle, CheckCircle2, Ma
  * charges the course fee itself — nothing on this page can change the amount or mark a
  * payment as paid.
  */
-const toBn = (n) => Number(n || 0).toLocaleString('en-US').replace(/[0-9]/g, (d) => '০১২৩৪৫৬৭৮৯'[d])
-
 function SSLCheckoutContent() {
   const searchParams = useSearchParams()
   const courseParam = searchParams.get('course') || ''
@@ -52,9 +55,9 @@ function SSLCheckoutContent() {
 
   const handlePay = async () => {
     setErrorMsg('')
-    if (!course) return setErrorMsg('অনুগ্রহ করে একটি কোর্স নির্বাচন করুন।')
+    if (!course) return setErrorMsg('একটি কোর্স বেছে নিন।')
     if (!me && (!identifier.trim() || !password.trim())) {
-      return setErrorMsg('আপনার অ্যাকাউন্টের ইমেইল/মোবাইল এবং পাসওয়ার্ড দিন।')
+      return setErrorMsg('আপনার অ্যাকাউন্টের ইমেইল বা মোবাইল নম্বর আর পাসওয়ার্ড দিন।')
     }
 
     setProcessing(true)
@@ -69,137 +72,111 @@ function SSLCheckoutContent() {
         window.location.href = data.gatewayUrl
         return
       }
-      setErrorMsg(data.message || 'পেমেন্ট শুরু করা যায়নি। অনুগ্রহ করে আবার চেষ্টা করুন।')
+      setErrorMsg(data.message || 'পেমেন্ট শুরু করা যায়নি। আবার চেষ্টা করুন।')
     } catch {
-      setErrorMsg('নেটওয়ার্ক সমস্যা হয়েছে। ইন্টারনেট সংযোগ যাচাই করে আবার চেষ্টা করুন।')
+      setErrorMsg('সার্ভারের সাথে সংযোগ করা যায়নি। ইন্টারনেট দেখে আবার চেষ্টা করুন।')
     }
     setProcessing(false)
   }
 
-  return (
-    <div className="min-h-screen bg-[#051329] text-white selection:bg-amber-500 selection:text-white py-8 px-4 sm:px-6 lg:px-8 flex flex-col relative overflow-hidden">
-      <div className="absolute top-0 left-1/4 w-96 h-96 bg-amber-500/10 rounded-full blur-3xl pointer-events-none" />
-      <div className="absolute bottom-0 right-1/4 w-96 h-96 bg-emerald-500/10 rounded-full blur-3xl pointer-events-none" />
+  const oldFee = Number(course?.regularFee) || 0
+  const saving = course ? oldFee - Number(course.fee) : 0
 
-      <header className="max-w-3xl mx-auto w-full flex items-center justify-between pb-6 border-b border-slate-800/80 relative z-10">
-        <Link href="/" className="flex items-center gap-3 group">
-          {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img src="/fajr-logo.png" alt="Fajr Academy" className="w-10 h-10 rounded-xl object-cover shadow-lg border border-[#C59B27]/50" />
-          <div className="flex flex-col">
-            <span className="font-extrabold text-base tracking-tight text-white font-serif">FAJR ACADEMY</span>
-            <span className="text-[10px] uppercase font-extrabold tracking-wider text-[#F59E0B]">Secure Checkout</span>
-          </div>
-        </Link>
-        <Link href={me ? '/dashboard' : '/login'} className="text-xs sm:text-sm font-semibold text-slate-300 hover:text-white flex items-center gap-1.5">
-          <ArrowLeft className="w-3.5 h-3.5" /> {me ? 'ড্যাশবোর্ডে ফিরে যান' : 'লগইন পেজে ফিরে যান'}
-        </Link>
+  return (
+    <div className="min-h-screen bg-canvas text-ink antialiased">
+      <header className="border-b border-line bg-surface">
+        <div className="mx-auto flex h-[60px] max-w-[1000px] items-center justify-between gap-4 px-4 sm:h-[76px] sm:px-5">
+          <Link href="/" className="flex items-center gap-3 text-[1.0625rem] font-bold">
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img src="/fajr-logo.png" alt="" className="size-10 rounded-[10px] object-cover" />
+            ফজর একাডেমি
+          </Link>
+          <Link href={me ? '/dashboard' : '/login'} className="font-semibold text-brand hover:underline">
+            {me ? 'হোমে ফিরে যান' : 'লগইন'}
+          </Link>
+        </div>
       </header>
 
-      <main className="max-w-3xl mx-auto w-full my-8 relative z-10">
-        <div className="bg-[#071328]/90 border border-slate-700/60 rounded-3xl shadow-2xl backdrop-blur-xl overflow-hidden">
-          <div className="bg-gradient-to-r from-[#030d1d] via-[#071733] to-[#0a234d] p-5 sm:p-7 border-b border-[#C59B27]/40 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-            <div>
-              <h1 className="text-base sm:text-lg font-black tracking-wide text-white flex items-center gap-2">
-                কোর্স ফি পরিশোধ
-                <span className="bg-emerald-500 text-slate-950 text-[10px] font-black px-2 py-0.5 rounded-full flex items-center gap-1">
-                  <ShieldCheck className="w-3 h-3" /> SSLCommerz
-                </span>
-              </h1>
-              <p className="text-xs text-[#F59E0B] font-semibold mt-1">বিকাশ, নগদ, রকেট, কার্ড ও ইন্টারনেট ব্যাংকিং</p>
-            </div>
-            <div className="sm:text-right">
-              <span className="text-xs text-slate-400 block">পরিশোধযোগ্য ফি</span>
-              <span className="text-2xl sm:text-3xl font-black text-[#FACC15]">
-                {course ? `৳ ${toBn(course.fee)}` : '—'} <span className="text-xs font-bold text-slate-300">BDT</span>
-              </span>
-            </div>
-          </div>
+      <main className="mx-auto max-w-[1000px] px-4 py-7 sm:px-5 sm:py-11">
+        <h1 className="mb-5 text-[1.625rem] font-bold leading-tight sm:mb-6 sm:text-[2rem]">কোর্স ফি পরিশোধ</h1>
 
-          <div className="p-6 sm:p-8 space-y-6">
-            {errorMsg && (
-              <div role="alert" className="p-4 rounded-2xl bg-rose-950/80 border border-rose-500/50 text-rose-200 text-xs flex items-start gap-3">
-                <AlertCircle className="w-5 h-5 text-rose-400 shrink-0" />
-                <span className="leading-relaxed">{errorMsg}</span>
-              </div>
-            )}
-
-            {/* Course picker */}
-            <fieldset className="space-y-3">
-              <legend className="text-sm font-bold text-white mb-2">কোর্স নির্বাচন করুন</legend>
-              {courses.length === 0 && <p className="text-xs text-slate-400">কোর্সের তালিকা লোড হচ্ছে…</p>}
-              <div className="grid sm:grid-cols-2 gap-3">
+        <form
+          onSubmit={(e) => {
+            e.preventDefault()
+            handlePay()
+          }}
+          className="grid grid-cols-1 items-start gap-5 md:grid-cols-[minmax(0,1fr)_340px] lg:gap-7"
+        >
+          <div className="k-card p-5 sm:p-7">
+            <fieldset>
+              <legend className="k-lab">কোন কোর্সের জন্য?</legend>
+              {courses.length === 0 && <p className="k-sub">কোর্সের তালিকা আসছে…</p>}
+              <div className="space-y-2.5">
                 {courses.map((c) => (
-                  <label
+                  <Choice
                     key={c.courseId}
-                    className={`p-4 rounded-2xl border cursor-pointer transition-all ${
-                      c.courseId === courseId ? 'border-amber-400 bg-amber-500/10' : 'border-slate-700 bg-slate-900/50 hover:border-slate-500'
-                    }`}
-                  >
-                    <input type="radio" name="course" value={c.courseId} checked={c.courseId === courseId} onChange={() => setCourseId(c.courseId)} className="sr-only" />
-                    <span className="block text-sm font-bold text-white">{c.name}</span>
-                    <span className="block text-xs text-slate-400 mt-1">ওরিয়েন্টেশন: {c.orientationDate}</span>
-                    <span className="flex items-center justify-between mt-2">
-                      <span className="text-amber-300 font-black">৳ {toBn(c.fee)}</span>
-                      {c.courseId === courseId && <CheckCircle2 className="w-4 h-4 text-amber-400" />}
-                    </span>
-                  </label>
+                    name="course"
+                    value={c.courseId}
+                    checked={c.courseId === courseId}
+                    onChange={setCourseId}
+                    title={courseShort(c)}
+                    sub={c.orientationDate ? `প্রথম ক্লাস ${bn(c.orientationDate)}` : ''}
+                    right={taka(c.fee)}
+                  />
                 ))}
               </div>
             </fieldset>
 
-            {/* Who is paying */}
-            {me === undefined ? (
-              <p className="text-xs text-slate-400">অ্যাকাউন্ট যাচাই করা হচ্ছে…</p>
-            ) : me ? (
-              <div className="p-4 rounded-2xl bg-slate-900/80 border border-slate-800 text-xs text-slate-300">
-                পেমেন্ট করছেন: <strong className="text-white">{me.fullName}</strong> ({me.email})
-              </div>
-            ) : (
-              <div className="space-y-3">
-                <p className="text-xs text-slate-300 leading-relaxed">
-                  আপনার অ্যাকাউন্ট যাচাই করতে ইমেইল/মোবাইল ও পাসওয়ার্ড দিন। নতুন হলে{' '}
-                  <Link href="/#register" className="text-amber-300 underline">হোম পেজ থেকে রেজিস্ট্রেশন করুন</Link>।
+            <div className="mt-6 border-t border-line-2 pt-5">
+              <h2 className="k-h3">আপনার অ্যাকাউন্ট</h2>
+              {me === undefined ? (
+                <p className="k-sub">দেখা হচ্ছে…</p>
+              ) : me ? (
+                <p className="mt-0.5">
+                  <b className="font-semibold">{me.fullName}</b> <span className="text-ink-2 wrap-anywhere">{me.email}</span>
                 </p>
-                <label className="block">
-                  <span className="text-xs font-bold text-slate-200">ইমেইল বা মোবাইল</span>
-                  <span className="relative block mt-1">
-                    <Mail className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
-                    <input value={identifier} onChange={(e) => setIdentifier(e.target.value)} autoComplete="username" className="w-full bg-white text-slate-900 rounded-xl px-4 py-3 pl-10 text-sm focus:outline-none focus:ring-2 focus:ring-amber-500" />
-                  </span>
-                </label>
-                <label className="block">
-                  <span className="text-xs font-bold text-slate-200">পাসওয়ার্ড</span>
-                  <span className="relative block mt-1">
-                    <KeyRound className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
-                    <input type="password" value={password} onChange={(e) => setPassword(e.target.value)} autoComplete="current-password" className="w-full bg-white text-slate-900 rounded-xl px-4 py-3 pl-10 text-sm focus:outline-none focus:ring-2 focus:ring-amber-500" />
-                  </span>
-                </label>
-              </div>
-            )}
-
-            <div className="p-4 rounded-2xl bg-slate-900/90 border border-slate-800/90 text-xs text-slate-300 leading-relaxed flex gap-2">
-              <Lock className="w-4 h-4 text-[#F59E0B] shrink-0" />
-              পরবর্তী ধাপে SSLCommerz-এর নিরাপদ পেজে পেমেন্ট করবেন। পেমেন্ট গেটওয়েতে যাচাই হওয়ার সাথে সাথে কোর্সটি আপনার অ্যাকাউন্টে যুক্ত হবে।
-            </div>
-
-            <button
-              type="button"
-              onClick={handlePay}
-              disabled={processing || me === undefined || !course}
-              className="w-full py-4 rounded-2xl bg-gradient-to-r from-amber-500 via-orange-500 to-amber-600 hover:brightness-110 active:scale-[0.99] text-slate-950 font-black text-base sm:text-lg flex items-center justify-center gap-2 shadow-xl shadow-amber-600/25 transition-all disabled:opacity-60 cursor-pointer"
-            >
-              {processing ? (
-                <>
-                  <span className="w-5 h-5 border-2 border-slate-950 border-t-transparent rounded-full animate-spin" /> গেটওয়েতে নিয়ে যাওয়া হচ্ছে…
-                </>
               ) : (
                 <>
-                  {course ? `৳ ${toBn(course.fee)} পরিশোধ করুন` : 'পরিশোধ করুন'} <ArrowRight className="w-5 h-5" />
+                  <p className="k-sub">পেমেন্ট এই অ্যাকাউন্টে যুক্ত হবে</p>
+                  <div className="mt-3.5 space-y-3.5">
+                    <FormField label="ইমেইল বা মোবাইল নম্বর" autoComplete="username" autoCapitalize="none" spellCheck={false} value={identifier} onChange={setIdentifier} placeholder="017XXXXXXXX" />
+                    <PasswordField label="পাসওয়ার্ড" autoComplete="current-password" value={password} onChange={setPassword} />
+                  </div>
+                  <p className="mt-3.5 text-sm">
+                    নতুন হলে{' '}
+                    <Link href="/#register" className="font-semibold text-brand hover:underline">
+                      আগে ভর্তি ফর্ম পূরণ করুন
+                    </Link>
+                  </p>
                 </>
               )}
-            </button>
+            </div>
           </div>
-        </div>
+
+          <div className="k-card p-5 sm:p-7">
+            <h2 className="k-h2">মোট</h2>
+            <div className="mb-3 mt-1 text-[2.625rem] font-bold leading-[1.2]">{course ? taka(course.fee) : '–'}</div>
+            {course && (
+              <>
+                <KV k="কোর্স">{courseShort(course)}</KV>
+                {saving > 0 && <KV k="আগের ফি">{taka(oldFee)}</KV>}
+                {saving > 0 && <KV k="ছাড়">{taka(saving)}</KV>}
+              </>
+            )}
+            {errorMsg && (
+              <Note tone="r" icon={AlertCircle} role="alert" className="mt-4">
+                {errorMsg}
+              </Note>
+            )}
+            <Btn v="gold" size="lg" type="submit" disabled={processing || me === undefined || !course} className="mt-5 w-full">
+              {processing ? 'পেমেন্ট পেজ খুলছে…' : course ? `${taka(course.fee)} পরিশোধ করুন` : 'পরিশোধ করুন'}
+            </Btn>
+            <p className="k-hint mt-3 flex gap-2">
+              <Lock aria-hidden className="mt-0.5 size-4 shrink-0" />
+              SSLCommerz-এর নিরাপদ পেজে বিকাশ, নগদ, রকেট বা কার্ড বেছে নেবেন। যাচাই হলেই কোর্স চালু হবে।
+            </p>
+          </div>
+        </form>
       </main>
     </div>
   )
@@ -207,7 +184,7 @@ function SSLCheckoutContent() {
 
 export default function SSLCheckoutPage() {
   return (
-    <Suspense fallback={<div className="min-h-screen bg-[#051329]" />}>
+    <Suspense fallback={<div className="min-h-screen bg-canvas" />}>
       <SSLCheckoutContent />
     </Suspense>
   )

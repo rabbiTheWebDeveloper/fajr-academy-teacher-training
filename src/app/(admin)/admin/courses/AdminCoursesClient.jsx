@@ -1,41 +1,44 @@
 'use client';
 
 import React, { useState } from "react";
-import Link from "next/link";
+import { useRouter } from "next/navigation";
 import {
-  BookOpen,
-  Calendar,
-  Clock,
-  Video,
-  MessageCircle,
-  Users,
-  Save,
-  Sparkles,
-  Edit,
-  Plus,
-  Trash2,
-  X,
-  Layers,
-  Download,
-  FolderDown,
-  RotateCcw,
-  RefreshCw,
-  EyeOff,
   Archive,
   ArchiveRestore,
+  BookOpen,
+  CalendarDays,
+  CircleAlert,
+  CircleCheck,
   Copy,
-  Globe,
+  Download,
+  Eye,
+  EyeOff,
   FilePen,
+  FileText,
+  Globe,
+  Layers,
+  Pencil,
+  Plus,
+  RefreshCw,
   Rocket,
-  Search,
-  Info,
+  RotateCcw,
+  Trash2,
+  Users,
+  X,
 } from "lucide-react";
-import { useAdminTheme } from "../../AdminThemeContext";
+import PageHeader from "@/components/panel/PageHeader";
+import Modal from "@/components/panel/Modal";
+import MoreMenu from "@/components/panel/MoreMenu";
+import FormField from "@/components/panel/FormField";
+import { Bar, Btn, Chip, Empty, Field, SearchBox, Tabs, bn, taka } from "@/components/kit";
+import { toBn } from "@/app/(tot)/_shared/format";
+import { displaySessionDate, parseSchedule } from "@/app/(tot)/_shared/schedule";
+import { clock, dateTime, dayMonth, sessionName } from "@/lib/horizon";
 import { useAdminAccess } from "../../AdminAccessContext";
 import { WOMEN_TOT_CURRICULUM, MEN_TOT_CURRICULUM } from "@/constant/course-defaults";
-import { COURSE_STATE_LABEL, courseState } from "@/lib/course-state";
+import { courseState } from "@/lib/course-state";
 import EnrolmentManager from "../../_shared/EnrolmentManager";
-import { AdminToast, DbErrorBanner, callApi, formatDate, formatMoney, useConfirm, useToast } from "../../_shared/admin-ui";
+import { AdminToast, DbErrorBanner, callApi, useConfirm, useToast } from "../../_shared/admin-ui";
 
 /** Fields edited on the course card. Curriculum/resources are saved separately so a stale card can never overwrite them. */
 // Official batch codes that trainee checkout and enrolment rely on (see the server route).
@@ -60,11 +63,7 @@ const CARD_FIELDS = [
 ];
 const NUMERIC_FIELDS = ["fee", "regularFee", "maxSeats"];
 const STATUSES = ["Active & Enrolling", "Upcoming", "Closed"];
-const STATUS_LABEL = {
-  "Active & Enrolling": "Active & Enrolling (ভর্তি চলছে)",
-  Upcoming: "Upcoming (আসন্ন)",
-  Closed: "Closed (বন্ধ)",
-};
+const STATUS_LABEL = { "Active & Enrolling": "ভর্তি চলছে", Upcoming: "শিগগির শুরু", Closed: "ভর্তি বন্ধ" };
 
 const keyOf = (c) => c?._id || c?.courseId;
 
@@ -174,68 +173,70 @@ const EMPTY_COURSE = {
 
 /** Publishing lifecycle (src/lib/course-state.js): what each state means for visitors and trainees. */
 const STATE_META = {
-  published: { icon: Globe, hint: "ওয়েবসাইটে দেখা যাচ্ছে • নতুন ভর্তি নেওয়া যাচ্ছে" },
-  draft: { icon: FilePen, hint: "শুধু অ্যাডমিন দেখতে পাচ্ছেন — প্রস্তুতি চলছে" },
-  unpublished: { icon: EyeOff, hint: "ওয়েবসাইটে লুকানো • নতুন ভর্তি বন্ধ • ভর্তি থাকা ট্রেইনিরা ক্লাস পাচ্ছেন" },
-  archived: { icon: Archive, hint: "শেষ হওয়া ব্যাচ — ইতিহাস হিসেবে সংরক্ষিত, নতুন ভর্তি বন্ধ" },
+  published: { label: "ওয়েবসাইটে চালু", tone: "g", icon: Globe, hint: "ওয়েবসাইটে দেখা যাচ্ছে, নতুন ভর্তি নেওয়া যাচ্ছে।" },
+  draft: { label: "ড্রাফট", tone: "a", icon: FilePen, hint: "শুধু অ্যাডমিন দেখছেন।" },
+  unpublished: { label: "ওয়েবসাইটে বন্ধ", tone: "", icon: EyeOff, hint: "নতুন ভর্তি বন্ধ। যাঁরা ভর্তি আছেন তাঁদের ক্লাস চলছে।" },
+  archived: { label: "আর্কাইভ", tone: "", icon: Archive, hint: "শেষ হওয়া ব্যাচ, ইতিহাস হিসেবে রাখা আছে।" },
 };
 const FILTER_TABS = [
-  { key: "all", label: "সব", title: "All (আর্কাইভ ছাড়া)" },
-  { key: "published", label: COURSE_STATE_LABEL.published, title: "Published" },
-  { key: "draft", label: COURSE_STATE_LABEL.draft, title: "Draft" },
-  { key: "unpublished", label: COURSE_STATE_LABEL.unpublished, title: "Unpublished" },
-  { key: "archived", label: COURSE_STATE_LABEL.archived, title: "Archived" },
+  { id: "all", label: "সব" },
+  { id: "published", label: "প্রকাশিত" },
+  { id: "draft", label: "ড্রাফট" },
+  { id: "unpublished", label: "বন্ধ" },
+  { id: "archived", label: "আর্কাইভ" },
 ];
 const EMPTY_TAB_TEXT = {
-  all: "কোনো কোর্স নেই। “নতুন কোর্স তৈরি” বাটনে ক্লিক করে যোগ করুন।",
-  published: "কোনো প্রকাশিত কোর্স নেই।",
-  draft: "কোনো ড্রাফট কোর্স নেই। নতুন কোর্স তৈরি করুন বা কোনো কোর্স “ডুপ্লিকেট” করুন।",
-  unpublished: "কোনো আনপাবলিশড কোর্স নেই।",
-  archived: "কোনো আর্কাইভ করা কোর্স নেই।",
+  all: "এখনো কোনো কোর্স নেই",
+  published: "এখন কোনো কোর্স ওয়েবসাইটে চালু নেই",
+  draft: "কোনো ড্রাফট নেই",
+  unpublished: "কোনো কোর্স বন্ধ করা নেই",
+  archived: "আর্কাইভে কিছু নেই",
 };
 
-function stateCls(state, isLight) {
-  switch (state) {
-    case "draft":
-      return isLight ? "bg-amber-50 text-amber-900 border-amber-300 border-dashed" : "bg-amber-500/10 text-amber-300 border-amber-500/40 border-dashed";
-    case "unpublished":
-      return isLight ? "bg-slate-100 text-slate-700 border-slate-300" : "bg-slate-800 text-slate-300 border-slate-700";
-    case "archived":
-      return isLight ? "bg-violet-50 text-violet-800 border-violet-300" : "bg-violet-500/15 text-violet-300 border-violet-500/30";
-    default:
-      return isLight ? "bg-emerald-50 text-emerald-800 border-emerald-300" : "bg-emerald-500/20 text-emerald-300 border-emerald-500/30";
-  }
-}
-
-/** Buttons on a course card for its current state. A draft move needs a course with no enrolments. */
+/** State changes offered in the "…" menu. A draft move needs a course with no enrolments. */
 function stateActions(state, enrolled) {
-  const archive = { to: "archived", label: "আর্কাইভ", title: "Archive — শেষ হওয়া ব্যাচ ইতিহাসে রাখুন", icon: Archive, tone: "muted" };
-  const toDraft = { to: "draft", label: "ড্রাফটে নিন", title: "Draft — আবার প্রস্তুতির অবস্থায় নিন", icon: FilePen, tone: "muted" };
+  const archive = { to: "archived", label: "আর্কাইভ করুন", icon: Archive };
+  const toDraft = { to: "draft", label: "ড্রাফটে নিন", icon: FilePen };
   switch (state) {
     case "draft":
-      return [{ to: "published", label: "প্রকাশ করুন", title: "Publish — ওয়েবসাইটে দেখান ও ভর্তি নিন", icon: Rocket, tone: "primary" }, archive];
+      return [{ to: "published", label: "প্রকাশ করুন", icon: Rocket }, archive];
     case "published":
-      return [
-        { to: "unpublished", label: "আনপাবলিশ", title: "Unpublish — ওয়েবসাইট থেকে সরান ও নতুন ভর্তি বন্ধ করুন", icon: EyeOff, tone: "warn" },
-        archive,
-        ...(enrolled === 0 ? [toDraft] : []),
-      ];
+      return [{ to: "unpublished", label: "ওয়েবসাইট থেকে সরান", icon: EyeOff }, archive, ...(enrolled === 0 ? [toDraft] : [])];
     case "unpublished":
-      return [
-        { to: "published", label: "আবার প্রকাশ করুন", title: "Publish", icon: Globe, tone: "primary" },
-        archive,
-        ...(enrolled === 0 ? [toDraft] : []),
-      ];
+      return [{ to: "published", label: "আবার প্রকাশ করুন", icon: Globe }, archive, ...(enrolled === 0 ? [toDraft] : [])];
     default:
-      return [{ to: "unpublished", label: "রিস্টোর", title: "Restore — আনপাবলিশড অবস্থায় ফিরিয়ে আনুন", icon: ArchiveRestore, tone: "primary" }];
+      return [{ to: "unpublished", label: "আর্কাইভ থেকে ফেরান", icon: ArchiveRestore }];
   }
 }
 
-function actionCls(tone, isLight) {
-  if (tone === "primary") return "bg-gradient-to-r from-amber-500 to-amber-600 hover:from-amber-600 hover:to-amber-700 text-slate-950 border-amber-600 font-black shadow-sm shadow-amber-500/20";
-  if (tone === "warn") return isLight ? "bg-slate-100 hover:bg-slate-200 text-slate-800 border-slate-300" : "bg-slate-800 hover:bg-slate-700 text-slate-100 border-slate-700";
-  return isLight ? "bg-white hover:bg-slate-50 text-slate-700 border-slate-300" : "bg-slate-900 hover:bg-slate-800 text-slate-300 border-slate-700";
+/** Is the batch ready to teach? One line per thing a class needs. */
+function readiness(batch) {
+  const modules = batch.curriculum || [];
+  const undated = modules.filter((m) => !parseSchedule(m.sessionDate || m.liveDate, m.sessionTime)).length;
+  const noTrainer = modules.filter((m) => !m.trainerName).length;
+  const files = batch.resources?.length || 0;
+  const missingLinks = batch.meetLink ? 0 : modules.filter((m) => !m.meetLink).length;
+  return [
+    modules.length
+      ? { ok: true, text: `${bn(modules.length)}টি মডিউল সাজানো` }
+      : { text: "কোনো মডিউল নেই", action: "যোগ করুন", to: "curriculum" },
+    modules.length > 0 &&
+      (undated === 0 && noTrainer === 0
+        ? { ok: true, text: "তারিখ ও ট্রেইনার ঠিক আছে" }
+        : { text: undated ? `${bn(undated)}টি ক্লাসের তারিখ নেই` : `${bn(noTrainer)}টি ক্লাসে ট্রেইনার নেই`, action: "ঠিক করুন", to: "curriculum" }),
+    batch.meetLink || (modules.length > 0 && missingLinks === 0)
+      ? { ok: true, text: "মিট লিংক আছে" }
+      : { text: "মিট লিংক নেই", action: "যোগ করুন", to: "meetLink" },
+    batch.whatsappLink ? { ok: true, text: "WhatsApp গ্রুপ আছে" } : { text: "WhatsApp গ্রুপ নেই", action: "যোগ করুন", to: "whatsappLink" },
+    files ? { ok: true, text: `${bn(files)}টি স্টাডি ফাইল` } : { text: "স্টাডি ফাইল নেই", action: "যোগ করুন", to: "resource" },
+  ].filter(Boolean);
 }
+
+/** "20 September 2026, Sunday" → ২০ সেপ্টেম্বর; free text stays as typed (Bengali digits). */
+const shortDate = (text) => {
+  const w = parseSchedule(text, "");
+  return w ? dayMonth(w.at) : toBn(text || "");
+};
 
 function confirmText(batch, to) {
   const enrolled = batch.enrolledCount || 0;
@@ -244,20 +245,14 @@ function confirmText(batch, to) {
     case "published":
       return `"${batch.name}" প্রকাশ করবেন?\n\nকোর্সটি ওয়েবসাইটে দেখা যাবে এবং নতুন ভর্তি নেওয়া যাবে।`;
     case "unpublished":
-      return `"${batch.name}" আনপাবলিশ করবেন?\n\nওয়েবসাইট থেকে সরে যাবে ও নতুন ভর্তি বন্ধ হবে।${keep}`;
+      return `"${batch.name}" ওয়েবসাইট থেকে সরাবেন?\n\nওয়েবসাইট থেকে সরে যাবে ও নতুন ভর্তি বন্ধ হবে।${keep}`;
     case "archived":
-      return `"${batch.name}" আর্কাইভ করবেন?\n\nশেষ হওয়া ব্যাচ হিসেবে ইতিহাসে থাকবে; ওয়েবসাইটে দেখা যাবে না ও নতুন ভর্তি বন্ধ হবে। পরে “রিস্টোর” করা যাবে।${keep}`;
+      return `"${batch.name}" আর্কাইভ করবেন?\n\nশেষ হওয়া ব্যাচ হিসেবে ইতিহাসে থাকবে; ওয়েবসাইটে দেখা যাবে না ও নতুন ভর্তি বন্ধ হবে। পরে আবার ফেরানো যাবে।${keep}`;
     case "draft":
       return `"${batch.name}" ড্রাফটে নেবেন?\n\nকোর্সটি ওয়েবসাইট থেকে সরে যাবে; শুধু অ্যাডমিন দেখতে পাবেন।`;
     default:
       return `"${batch.name}"-এর অবস্থা পরিবর্তন করবেন?`;
   }
-}
-
-function statusCls(status, isLight) {
-  if (status === "Closed") return isLight ? "bg-rose-50 text-rose-800 border-rose-300" : "bg-rose-500/20 text-rose-300 border-rose-500/30";
-  if (status === "Upcoming") return isLight ? "bg-amber-50 text-amber-900 border-amber-300" : "bg-amber-500/20 text-amber-300 border-amber-500/30";
-  return isLight ? "bg-emerald-50 text-emerald-800 border-emerald-300" : "bg-emerald-500/20 text-emerald-300 border-emerald-500/30";
 }
 
 export default function AdminCoursesClient({ initialBatches, loadError: initialLoadError, instructors = [] }) {
@@ -268,8 +263,8 @@ export default function AdminCoursesClient({ initialBatches, loadError: initialL
   const [draft, setDraft] = useState(null);
   const [saving, setSaving] = useState(false);
   const [showAddModal, setShowAddModal] = useState(false);
-  const { isLight } = useAdminTheme();
   const { can, isSuper } = useAdminAccess();
+  const router = useRouter();
   const mayCreate = can("courses", "create"); // new course, duplicate
   const mayUpdate = can("courses", "update"); // edit details, publish state, modules, lessons, study files
   // Deleting a course, module or study file is super-admin only (isSuper); the API enforces it too.
@@ -337,7 +332,10 @@ export default function AdminCoursesClient({ initialBatches, loadError: initialL
     return saved;
   };
 
-  const startEdit = (batch) => {
+  const [editFocus, setEditFocus] = useState(null); // field to focus when the form opens from the checklist
+
+  const startEdit = (batch, focus = null) => {
+    setEditFocus(focus);
     setEditingId(keyOf(batch));
     setDraft({ ...batch, nextCourseId: batch.courseId });
   };
@@ -387,7 +385,7 @@ export default function AdminCoursesClient({ initialBatches, loadError: initialL
 
   /** Publish / unpublish / archive / restore / move to draft — the server checks the rules. */
   const changeState = async (batch, to) => {
-    if (!(await confirm(confirmText(batch, to), { tone: to === "published" ? "primary" : "warning", title: to === "unpublished" && courseState(batch) === "archived" ? "কোর্স রিস্টোর করবেন?" : { published: "কোর্স প্রকাশ করবেন?", unpublished: "কোর্স আনপাবলিশ করবেন?", archived: "কোর্স আর্কাইভ করবেন?", draft: "ড্রাফটে ফিরিয়ে নেবেন?" }[to] || "অবস্থা পরিবর্তন করবেন?" }))) return;
+    if (!(await confirm(confirmText(batch, to), { tone: to === "published" ? "primary" : "warning", title: to === "unpublished" && courseState(batch) === "archived" ? "কোর্স আর্কাইভ থেকে ফেরাবেন?" : { published: "কোর্স প্রকাশ করবেন?", unpublished: "কোর্স ওয়েবসাইট থেকে সরাবেন?", archived: "কোর্স আর্কাইভ করবেন?", draft: "ড্রাফটে ফিরিয়ে নেবেন?" }[to] || "অবস্থা পরিবর্তন করবেন?" }))) return;
     setBusyKey(keyOf(batch));
     const { ok, data, message } = await callApi("/api/admin/courses", {
       method: "PATCH",
@@ -598,13 +596,8 @@ export default function AdminCoursesClient({ initialBatches, loadError: initialL
     return inTab && inSearch;
   });
 
-  const editInput = `w-full px-3 py-1.5 rounded-xl border text-xs font-medium outline-hidden ${
-    isLight ? "bg-white border-slate-300 text-slate-900" : "bg-slate-950 border-slate-700 text-white focus:border-amber-500"
-  }`;
-  const labelCls = `text-[11px] font-bold block mb-1 ${isLight ? "text-slate-500" : "text-slate-400"}`;
-
   return (
-    <div className="space-y-8">
+    <div>
       {confirmDialog}
       {rosterFor && (
         <EnrolmentManager
@@ -614,7 +607,7 @@ export default function AdminCoursesClient({ initialBatches, loadError: initialL
             courseState(rosterFor) === "draft"
               ? "ড্রাফট কোর্সে ভর্তি করা যায় না — আগে কোর্সটি প্রকাশ করুন।"
               : courseState(rosterFor) === "archived"
-              ? "আর্কাইভড কোর্সে নতুন ভর্তি করা যায় না — আগে কোর্সটি রিস্টোর করুন।"
+              ? "আর্কাইভড কোর্সে নতুন ভর্তি করা যায় না — আগে কোর্সটি আর্কাইভ থেকে ফেরান।"
               : ""
           }
           onClose={() => setRosterFor(null)}
@@ -626,1575 +619,548 @@ export default function AdminCoursesClient({ initialBatches, loadError: initialL
         />
       )}
       <AdminToast toast={toast} onClose={hideToast} />
-      <DbErrorBanner message={loadError} isLight={isLight} onRetry={reload} retrying={reloading} />
 
-      {/* Header */}
-      <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
-        <div>
-          <div
-            className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold mb-2 border ${
-              isLight ? "bg-amber-100 text-amber-900 border-amber-300" : "bg-amber-500/10 border-amber-500/30 text-amber-300"
-            }`}
-          >
-            <Sparkles className="w-3.5 h-3.5 text-amber-500" />
-            Curriculum, Modules & Learning Resources
+      <PageHeader
+        title="কোর্স"
+        sub={counts.published ? `${bn(counts.published)}টি ব্যাচ ওয়েবসাইটে চালু` : "এখন কোনো ব্যাচ ওয়েবসাইটে চালু নেই"}
+        actions={
+          <>
+            <Btn icon={RefreshCw} spin={reloading} onClick={reload} disabled={reloading || saving} aria-label="কোর্স আবার লোড করুন" title="কোর্স আবার লোড করুন" className="ic max-sm:!flex-none" />
+            {mayCreate && (
+              <Btn v="p" icon={Plus} onClick={() => setShowAddModal(true)}>
+                নতুন কোর্স
+              </Btn>
+            )}
+          </>
+        }
+      />
+      <DbErrorBanner message={loadError} onRetry={reload} retrying={reloading} />
+
+      <Tabs label="কোর্সের অবস্থা" value={stateFilter} onChange={setStateFilter} items={FILTER_TABS.map((t) => ({ ...t, count: counts[t.id] }))} />
+      {(batches.length > 3 || search) && <SearchBox value={search} onChange={setSearch} placeholder="নাম, আইডি বা ট্রেইনার" className="mt-4 max-w-md" />}
+
+      <div className="mt-5 space-y-5">
+        {visibleBatches.length === 0 && (
+          <div className="k-card">
+            <Empty
+              icon={BookOpen}
+              title={q ? "এই নামে কোনো কোর্স নেই" : EMPTY_TAB_TEXT[stateFilter]}
+              action={q ? <Btn onClick={() => setSearch("")}>খোঁজা মুছুন</Btn> : null}
+            />
           </div>
-          <h1 className={`text-xl sm:text-3xl font-black tracking-tight ${isLight ? "text-slate-900" : "text-white"}`}>
-            কোর্স, কারিকুলাম ও রিসোর্স কনফিগারেশন
-          </h1>
-          <p className={`text-xs sm:text-sm mt-1 font-medium ${isLight ? "text-slate-600" : "text-slate-400"}`}>
-            TOT ব্যাচ সিডিউল, লাইভ ক্লাসরুম লিংক, কারিকুলাম মডিউল এবং স্টাডি বুকস ও হ্যান্ডবুক নিয়ন্ত্রণ
-          </p>
-        </div>
-
-        <div className="flex flex-wrap items-center gap-2 shrink-0 w-full sm:w-auto">
-          {can("classes", "read") && (
-            <Link
-              href="/admin/classes"
-              className={`px-3 py-2.5 rounded-xl border text-xs font-bold flex items-center gap-1.5 ${
-                isLight ? "bg-white border-slate-300 text-slate-800 hover:bg-slate-50" : "bg-slate-900 border-slate-800 text-amber-300 hover:bg-slate-800"
-              }`}
-            >
-              <Calendar className="w-4 h-4" /> ক্লাস শিডিউল
-            </Link>
-          )}
-          <button
-            type="button"
-            onClick={reload}
-            disabled={reloading}
-            title="ডাটাবেজ থেকে আবার লোড করুন"
-            className={`px-3 py-2.5 rounded-xl border text-xs font-bold flex items-center gap-1.5 cursor-pointer disabled:opacity-60 ${
-              isLight ? "bg-white border-slate-300 text-slate-800 hover:bg-slate-50" : "bg-slate-900 border-slate-800 text-slate-200 hover:bg-slate-800"
-            }`}
-          >
-            <RefreshCw className={`w-4 h-4 ${reloading ? "animate-spin" : ""}`} /> রিফ্রেশ
-          </button>
-          {mayCreate && (
-            <button
-              onClick={() => setShowAddModal(true)}
-              className="flex-1 sm:flex-none justify-center px-5 py-2.5 rounded-xl bg-gradient-to-r from-amber-500 to-amber-600 hover:from-amber-600 hover:to-amber-700 text-slate-950 font-black text-xs flex items-center gap-2 shadow-md shadow-amber-500/20 transition-all cursor-pointer"
-            >
-              <Plus className="w-4 h-4" /> নতুন কোর্স তৈরি
-            </button>
-          )}
-        </div>
-      </div>
-
-      {/* State filter tabs + search */}
-      <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
-        <div
-          role="tablist"
-          aria-label="কোর্সের অবস্থা অনুযায়ী ফিল্টার"
-          className={`flex items-center gap-1 p-1 rounded-2xl border overflow-x-auto max-w-full ${
-            isLight ? "bg-slate-100 border-slate-300" : "bg-slate-950 border-slate-800"
-          }`}
-        >
-          {FILTER_TABS.map((tab) => {
-            const active = stateFilter === tab.key;
-            return (
-              <button
-                key={tab.key}
-                type="button"
-                role="tab"
-                aria-selected={active}
-                title={tab.title}
-                onClick={() => setStateFilter(tab.key)}
-                className={`px-3.5 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 whitespace-nowrap transition-all cursor-pointer ${
-                  active
-                    ? "bg-amber-500 text-slate-950 shadow-md font-black"
-                    : isLight
-                    ? "text-slate-700 hover:text-slate-950 hover:bg-white/70"
-                    : "text-slate-400 hover:text-white hover:bg-slate-900"
-                }`}
-              >
-                {tab.label}
-                <span
-                  className={`text-[10px] font-mono font-extrabold px-1.5 py-0.5 rounded-full ${
-                    active ? "bg-slate-950/15 text-slate-950" : isLight ? "bg-white text-slate-700 border border-slate-300" : "bg-slate-800 text-slate-300"
-                  }`}
-                >
-                  {counts[tab.key]}
-                </span>
-              </button>
-            );
-          })}
-        </div>
-
-        <div className="relative w-full lg:w-72">
-          <Search className={`w-4 h-4 absolute left-3.5 top-1/2 -translate-y-1/2 ${isLight ? "text-slate-400" : "text-slate-500"}`} />
-          <input
-            type="search"
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            placeholder="নাম, আইডি বা ট্রেইনার খুঁজুন..."
-            aria-label="কোর্স খুঁজুন"
-            className={`w-full pl-10 pr-3 py-2.5 rounded-xl border text-xs font-medium outline-hidden ${
-              isLight ? "bg-white border-slate-300 text-slate-900 placeholder:text-slate-400 focus:border-amber-500" : "bg-slate-900 border-slate-800 text-white placeholder-slate-500 focus:border-amber-500"
-            }`}
-          />
-        </div>
-      </div>
-
-      {visibleBatches.length === 0 && !loadError && (
-        <div className={`text-center py-10 text-xs rounded-3xl border ${isLight ? "bg-white border-slate-200 text-slate-500" : "bg-slate-900 border-slate-800 text-slate-400"}`}>
-          {q ? "খোঁজের সাথে মেলে এমন কোনো কোর্স নেই।" : EMPTY_TAB_TEXT[stateFilter]}
-        </div>
-      )}
-
-      {/* Course Batches Grid */}
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+        )}
         {visibleBatches.map((batch) => {
-          const batchKey = keyOf(batch);
-          const isEditing = editingId === batchKey && draft;
-          const view = isEditing ? draft : batch;
-          const isMen = batch.track === "men";
-          const curriculumCount = batch.curriculum?.length || 0;
-          const resourcesCount = batch.resources?.length || 0;
+          const key = keyOf(batch);
           const state = courseState(batch);
-          const StateIcon = STATE_META[state].icon;
-          const working = busyKey === batchKey;
-
+          const meta = STATE_META[state];
+          const enrolled = batch.enrolledCount || 0;
+          const seats = Number(batch.maxSeats) || 0;
+          const working = busyKey === key || saving;
+          const checks = readiness(batch);
+          const trainers = new Set((batch.curriculum || []).map((m) => m.trainerName).filter(Boolean));
+          const others = [...trainers].filter((t) => t !== batch.instructor).length;
+          const openChecklist = (to) => {
+            if (to === "curriculum" || to === "resource") {
+              setSelectedCourseForCurriculum(batch);
+              setCurriculumTab(to === "resource" ? "resources" : "curriculum");
+              if (to === "resource") setShowAddResourceModal(true);
+            } else startEdit(batch, to);
+          };
           return (
-            <div
-              key={batchKey}
-              className={`rounded-3xl p-6 border space-y-5 relative overflow-hidden flex flex-col justify-between transition-all ${
-                isLight ? "bg-white border-slate-200 shadow-sm hover:shadow-md" : "bg-slate-900 border-slate-800 shadow-2xl"
-              } ${state === "draft" ? (isLight ? "border-dashed border-amber-400" : "border-dashed border-amber-500/50") : ""} ${
-                state === "archived" ? "opacity-80" : ""
-              } ${highlightKey === batchKey ? "ring-2 ring-amber-500 ring-offset-2 ring-offset-transparent" : ""}`}
-            >
-              <div>
-                {/* Card Top Pill & Actions */}
-                <div className={`flex items-center justify-between border-b pb-4 mb-4 ${isLight ? "border-slate-100" : "border-slate-800"}`}>
-                  <div className="flex items-center gap-2 flex-wrap">
-                    <span
-                      className={`text-xs font-bold px-3 py-1 rounded-full border ${
-                        isMen
-                          ? isLight
-                            ? "bg-blue-100 text-blue-800 border-blue-300"
-                            : "bg-blue-500/20 text-blue-300 border-blue-500/30"
-                          : isLight
-                          ? "bg-emerald-100 text-emerald-800 border-emerald-300"
-                          : "bg-emerald-500/20 text-emerald-300 border-emerald-500/30"
-                      }`}
-                    >
-                      {batch.tag || "কোর্স ব্যাচ"}
-                    </span>
-                    <span
-                      title={STATE_META[state].hint}
-                      className={`text-[10px] font-bold px-2.5 py-0.5 rounded-full border flex items-center gap-1 ${stateCls(state, isLight)}`}
-                    >
-                      <StateIcon className="w-3 h-3" /> {COURSE_STATE_LABEL[state]}
-                    </span>
-                    {batch.duplicatedFrom && (
-                      <span
-                        title={`${batch.duplicatedFrom} থেকে কপি করা`}
-                        className={`text-[10px] font-mono font-bold px-2 py-0.5 rounded-full border flex items-center gap-1 ${
-                          isLight ? "bg-white text-slate-500 border-slate-300" : "bg-slate-950 text-slate-400 border-slate-700"
-                        }`}
-                      >
-                        <Copy className="w-3 h-3" /> {batch.duplicatedFrom}
-                      </span>
-                    )}
+            <article key={key} aria-busy={busyKey === key} className={`k-card overflow-hidden transition-shadow ${highlightKey === key ? "ring-2 ring-brand" : ""}`}>
+              <div className="grid lg:grid-cols-[minmax(0,1fr)_340px]">
+                <div className="p-5 sm:p-6">
+                  <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
+                    <Chip tone={meta.tone} icon={meta.icon}>
+                      {meta.label}
+                    </Chip>
+                    {state === "published" && batch.status && batch.status !== "Active & Enrolling" && <Chip tone="a">{STATUS_LABEL[batch.status] || batch.status}</Chip>}
+                    <span className="k-meta">{batch.courseId}</span>
                   </div>
+                  <h2 className="mt-2.5 text-[1.375rem] font-bold leading-snug">{batch.name}</h2>
+                  <p className="k-sub">{toBn([batch.routine, batch.duration].filter(Boolean).join(", ")) || "রুটিন লেখা হয়নি"}</p>
 
-                  <div className="flex items-center gap-2">
-                    <button
-                      onClick={() => (isEditing ? handleSaveCard() : startEdit(batch))}
-                      disabled={!mayUpdate || saving || (editingId && !isEditing)}
-                      className={`px-3 py-1.5 rounded-xl text-xs font-bold flex items-center gap-1.5 transition-colors cursor-pointer border disabled:opacity-50 ${
-                        isLight ? "bg-slate-100 hover:bg-slate-200 border-slate-300 text-slate-800" : "bg-slate-800 hover:bg-slate-700 border-slate-700 text-slate-200"
-                      }`}
-                    >
-                      {isEditing ? <Save className="w-3.5 h-3.5 text-emerald-600" /> : <Edit className="w-3.5 h-3.5" />}
-                      {isEditing ? (saving ? "সংরক্ষণ হচ্ছে..." : "সংরক্ষণ করুন") : "এডিট"}
-                    </button>
+                  <dl className="mt-4 grid grid-cols-2 gap-x-6 gap-y-3 sm:flex sm:flex-wrap sm:gap-x-10">
+                    <div>
+                      <dt className="k-meta">কোর্স ফি</dt>
+                      <dd className="font-bold">{taka(batch.fee, batch.currency)}</dd>
+                      {Number(batch.regularFee) > Number(batch.fee) && <dd className="k-meta">আগে {taka(batch.regularFee, batch.currency)}</dd>}
+                    </div>
+                    <div>
+                      <dt className="k-meta">ওরিয়েন্টেশন</dt>
+                      <dd className="font-bold">{shortDate(batch.orientationDate) || "ঠিক হয়নি"}</dd>
+                      {batch.orientationTime && <dd className="k-meta">{toBn(batch.orientationTime)}</dd>}
+                    </div>
+                    <div className="col-span-2 min-w-0">
+                      <dt className="k-meta">প্রধান ট্রেইনার</dt>
+                      <dd className="font-bold">{batch.instructor || "ঠিক হয়নি"}</dd>
+                      {others > 0 && <dd className="k-meta">সাথে আরও {bn(others)} জন</dd>}
+                    </div>
+                  </dl>
 
-                    {isEditing && (
-                      <button
-                        onClick={cancelEdit}
-                        disabled={saving}
-                        className={`p-1.5 rounded-lg border cursor-pointer ${
-                          isLight ? "bg-slate-100 text-slate-600 hover:text-slate-900 border-slate-300" : "bg-slate-800 text-slate-400 hover:text-white border-slate-700"
-                        }`}
-                        title="বাতিল (পরিবর্তন সংরক্ষণ হবে না)"
-                      >
-                        <X className="w-3.5 h-3.5" />
-                      </button>
-                    )}
-
-                    {isSuper && (
-                      <button
-                        onClick={() => handleDeleteCourse(batch)}
-                        disabled={saving}
-                        className="p-1.5 rounded-lg bg-rose-500/10 hover:bg-rose-500/20 text-rose-600 dark:text-rose-400 border border-rose-500/30 transition-colors cursor-pointer disabled:opacity-50"
-                        title="মুছে ফেলুন"
-                      >
-                        <Trash2 className="w-3.5 h-3.5" />
-                      </button>
-                    )}
+                  <div className="mt-5 max-w-xl">
+                    <div className="mb-1.5 flex justify-between text-sm">
+                      <b className="font-semibold">{bn(enrolled)} জন ভর্তি</b>
+                      {seats > 0 && <span className="text-ink-2">{bn(seats)} আসনের মধ্যে</span>}
+                    </div>
+                    <Bar value={seats ? (enrolled / seats) * 100 : 0} />
                   </div>
                 </div>
 
-                <div className="space-y-4 text-xs">
-                  {/* Batch Name */}
-                  <div>
-                    <label className={labelCls}>ব্যাচের নাম</label>
-                    {isEditing ? (
-                      <input type="text" value={view.name || ""} onChange={(e) => setDraftField("name", e.target.value)} className={`${editInput} font-bold text-sm`} />
-                    ) : (
-                      <h3 className={`text-base font-black tracking-tight ${isLight ? "text-slate-900" : "text-white"}`}>{batch.name}</h3>
-                    )}
-                  </div>
-
-                  {isEditing && (
-                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                      <div>
-                        <label className={labelCls}>ট্যাগ / লেবেল</label>
-                        <input type="text" value={view.tag || ""} onChange={(e) => setDraftField("tag", e.target.value)} className={editInput} />
-                      </div>
-                      <div>
-                        <label className={labelCls}>ট্র্যাক</label>
-                        <select value={view.track || "general"} onChange={(e) => setDraftField("track", e.target.value)} className={editInput}>
-                          <option value="men">পুরুষ (Men)</option>
-                          <option value="women">মহিলা (Women)</option>
-                          <option value="general">সাধারণ (General)</option>
-                        </select>
-                      </div>
-                      <div>
-                        <label className={labelCls}>স্ট্যাটাস</label>
-                        <select value={view.status || "Active & Enrolling"} onChange={(e) => setDraftField("status", e.target.value)} className={editInput}>
-                          {STATUSES.map((s) => (
-                            <option key={s} value={s}>
-                              {STATUS_LABEL[s]}
-                            </option>
-                          ))}
-                        </select>
-                      </div>
-                    </div>
-                  )}
-
-                  {/* Course ID & Fees */}
-                  <div className="grid grid-cols-3 gap-3">
-                    <div>
-                      <label className={labelCls}>কোর্স আইডি (ID)</label>
-                      {isEditing && !OFFICIAL_COURSE_IDS.includes(batch.courseId) ? (
-                        <input
-                          type="text"
-                          value={view.nextCourseId || ""}
-                          onChange={(e) => setDraftField("nextCourseId", e.target.value.toUpperCase())}
-                          className={editInput + " font-mono font-bold text-xs"}
-                        />
-                      ) : (
-                        <span className="font-mono font-bold px-2.5 py-1 rounded-lg border block text-xs bg-slate-100 dark:bg-slate-950 border-slate-200 dark:border-slate-800 text-amber-700 dark:text-amber-400 truncate">
-                        {batch.courseId}
-                      </span>
-                      )}
-                    </div>
-
-                    <div>
-                      <label className={labelCls}>কোর্স ফি (BDT)</label>
-                      {isEditing ? (
-                        <input
-                          type="number"
-                          min="0"
-                          value={view.fee ?? ""}
-                          onChange={(e) => setDraftField("fee", e.target.value)}
-                          className={`${editInput} font-mono font-bold`}
-                        />
-                      ) : (
-                        <span className="font-mono font-black text-sm text-emerald-700 dark:text-emerald-400">{formatMoney(batch.fee, batch.currency)}</span>
-                      )}
-                    </div>
-
-                    <div>
-                      <label className={labelCls}>রেগুলার ফি</label>
-                      {isEditing ? (
-                        <input
-                          type="number"
-                          min="0"
-                          value={view.regularFee ?? ""}
-                          onChange={(e) => setDraftField("regularFee", e.target.value)}
-                          className={`${editInput} font-mono`}
-                        />
-                      ) : (
-                        <span className={`font-mono text-sm line-through ${isLight ? "text-slate-500" : "text-slate-400"}`}>
-                          {formatMoney(batch.regularFee, batch.currency)}
-                        </span>
-                      )}
-                    </div>
-                  </div>
-
-                  {/* Orientation Date & Time */}
-                  <div className={`grid grid-cols-1 sm:grid-cols-2 gap-3 p-3.5 rounded-2xl border ${isLight ? "bg-slate-50 border-slate-200" : "bg-slate-950/60 border-slate-800"}`}>
-                    <div>
-                      <label className={`text-[11px] font-bold flex items-center gap-1 mb-1 ${isLight ? "text-slate-600" : "text-slate-400"}`}>
-                        <Calendar className="w-3.5 h-3.5 text-amber-500" /> ওরিয়েন্টেশন তারিখ
-                      </label>
-                      {isEditing ? (
-                        <input type="text" value={view.orientationDate || ""} onChange={(e) => setDraftField("orientationDate", e.target.value)} className={editInput} />
-                      ) : (
-                        <p className={`font-bold ${isLight ? "text-slate-800" : "text-slate-200"}`}>{batch.orientationDate || "—"}</p>
-                      )}
-                    </div>
-
-                    <div>
-                      <label className={`text-[11px] font-bold flex items-center gap-1 mb-1 ${isLight ? "text-slate-600" : "text-slate-400"}`}>
-                        <Clock className="w-3.5 h-3.5 text-amber-500" /> ওরিয়েন্টেশন সময়
-                      </label>
-                      {isEditing ? (
-                        <input type="text" value={view.orientationTime || ""} onChange={(e) => setDraftField("orientationTime", e.target.value)} className={editInput} />
-                      ) : (
-                        <p className={`font-bold ${isLight ? "text-slate-800" : "text-slate-200"}`}>{batch.orientationTime || "—"}</p>
-                      )}
-                    </div>
-
-                    <div>
-                      <label className={`text-[11px] font-bold block mb-1 ${isLight ? "text-slate-600" : "text-slate-400"}`}>ক্লাস রুটিন</label>
-                      {isEditing ? (
-                        <input type="text" value={view.routine || ""} onChange={(e) => setDraftField("routine", e.target.value)} className={editInput} />
-                      ) : (
-                        <p className={`font-semibold ${isLight ? "text-slate-800" : "text-slate-200"}`}>{batch.routine || "—"}</p>
-                      )}
-                    </div>
-
-                    <div>
-                      <label className={`text-[11px] font-bold block mb-1 ${isLight ? "text-slate-600" : "text-slate-400"}`}>মেয়াদ</label>
-                      {isEditing ? (
-                        <input type="text" value={view.duration || ""} onChange={(e) => setDraftField("duration", e.target.value)} className={editInput} />
-                      ) : (
-                        <p className={`font-semibold ${isLight ? "text-slate-800" : "text-slate-200"}`}>{batch.duration || "—"}</p>
-                      )}
-                    </div>
-                  </div>
-
-                  {/* Instructor */}
-                  <div>
-                    <label className={labelCls}>প্রধান ট্রেইনার / ইন্সট্রাক্টর</label>
-                    {isEditing ? (
-                      <input type="text" value={view.instructor || ""} onChange={(e) => setDraftField("instructor", e.target.value)} className={editInput} />
-                    ) : (
-                      <p className={`font-bold ${isLight ? "text-amber-800" : "text-amber-300"}`}>{batch.instructor || "—"}</p>
-                    )}
-                  </div>
-
-                  {isEditing && (
-                    <div>
-                      <label className={labelCls}>সংক্ষিপ্ত বিবরণ (Summary)</label>
-                      <textarea rows={2} value={view.summary || ""} onChange={(e) => setDraftField("summary", e.target.value)} className={`${editInput} resize-none`} />
-                    </div>
-                  )}
-
-                  {/* Links Row */}
-                  {isEditing ? (
-                    <div className="space-y-3">
-                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                        <div>
-                          <label className={labelCls}>Google Meet / লাইভ লিংক (https://)</label>
-                          <input
-                            type="url"
-                            value={view.meetLink || ""}
-                            onChange={(e) => setDraftField("meetLink", e.target.value)}
-                            placeholder="https://meet.google.com/..."
-                            className={`${editInput} font-mono`}
-                          />
-                        </div>
-                        <div>
-                          <label className={labelCls}>WhatsApp গ্রুপ লিংক (https://)</label>
-                          <input
-                            type="url"
-                            value={view.whatsappLink || ""}
-                            onChange={(e) => setDraftField("whatsappLink", e.target.value)}
-                            placeholder="https://chat.whatsapp.com/..."
-                            className={`${editInput} font-mono`}
-                          />
-                        </div>
-                      </div>
-                      <div className="grid grid-cols-2 gap-3">
-                        <div>
-                          <label className={labelCls}>সর্বোচ্চ আসন</label>
-                          <input
-                            type="number"
-                            min="0"
-                            value={view.maxSeats ?? ""}
-                            onChange={(e) => setDraftField("maxSeats", e.target.value)}
-                            className={`${editInput} font-mono`}
-                          />
-                        </div>
-                        <div>
-                          <label className={labelCls}>প্রকাশের অবস্থা</label>
-                          <p
-                            title="কার্ডের নিচের বাটন থেকে পরিবর্তন করুন"
-                            className={`px-3 py-1.5 rounded-xl border text-xs font-bold flex items-center gap-1.5 ${stateCls(state, isLight)}`}
-                          >
-                            <StateIcon className="w-3.5 h-3.5 shrink-0" /> {COURSE_STATE_LABEL[state]}
-                          </p>
-                        </div>
-                      </div>
-                    </div>
-                  ) : (
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-[11px]">
-                      <div className="min-w-0">
-                        <span className={`block font-bold mb-0.5 ${isLight ? "text-slate-500" : "text-slate-400"}`}>Google Meet</span>
-                        {batch.meetLink ? (
-                          <a
-                            href={batch.meetLink}
-                            target="_blank"
-                            rel="noreferrer"
-                            className="text-blue-600 dark:text-blue-400 hover:underline flex items-center gap-1 font-mono truncate"
-                          >
-                            <Video className="w-3 h-3 shrink-0" /> {batch.meetLink}
-                          </a>
-                        ) : (
-                          <span className={`flex items-center gap-1 ${isLight ? "text-slate-500" : "text-slate-500"}`}>
-                            <Video className="w-3 h-3 shrink-0" /> লিংক যুক্ত নেই
-                          </span>
+                <div className="border-t border-line-2 p-5 sm:p-6 lg:border-l lg:border-t-0">
+                  <h3 className="k-h3 mb-2">ক্লাসের জন্য প্রস্তুত?</h3>
+                  <ul>
+                    {checks.map((c) => (
+                      <li key={c.text} className="flex min-h-9 items-center gap-3 text-[0.9375rem]">
+                        {c.ok ? <CircleCheck className="size-[18px] shrink-0 text-good" /> : <CircleAlert className="size-[18px] shrink-0 text-sun-ink" />}
+                        <span className={`flex-1 ${c.ok ? "text-ink-2" : ""}`}>{c.text}</span>
+                        {!c.ok && mayUpdate && (
+                          <button type="button" onClick={() => openChecklist(c.to)} className="cursor-pointer text-sm font-semibold text-brand hover:underline">
+                            {c.action}
+                          </button>
                         )}
-                      </div>
-
-                      <div className="min-w-0">
-                        <span className={`block font-bold mb-0.5 ${isLight ? "text-slate-500" : "text-slate-400"}`}>WhatsApp গ্রুপ</span>
-                        {batch.whatsappLink ? (
-                          <a
-                            href={batch.whatsappLink}
-                            target="_blank"
-                            rel="noreferrer"
-                            className="text-emerald-600 dark:text-emerald-400 hover:underline flex items-center gap-1 font-mono truncate"
-                          >
-                            <MessageCircle className="w-3 h-3 shrink-0" /> {batch.whatsappLink}
-                          </a>
-                        ) : (
-                          <span className={`flex items-center gap-1 ${isLight ? "text-slate-500" : "text-slate-500"}`}>
-                            <MessageCircle className="w-3 h-3 shrink-0" /> লিংক যুক্ত নেই
-                          </span>
-                        )}
-                      </div>
-                    </div>
-                  )}
-
-                  {/* CURRICULUM & RESOURCE MANAGER BUTTON */}
-                  <div className="pt-2">
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setSelectedCourseForCurriculum(batch);
-                        setCurriculumTab("curriculum");
-                      }}
-                      className={`w-full py-2.5 px-3.5 rounded-2xl border flex items-center justify-between font-bold text-xs transition-all cursor-pointer ${
-                        isLight ? "bg-slate-100 hover:bg-slate-200/80 border-slate-300 text-slate-900 shadow-xs" : "bg-slate-800/90 hover:bg-slate-800 border-slate-700 text-amber-300"
-                      }`}
-                    >
-                      <div className="flex items-center gap-2">
-                        <Layers className="w-4 h-4 text-amber-500 shrink-0" />
-                        <span>কারিকুলাম ও রিসোর্স ম্যানেজার</span>
-                      </div>
-                      <span className="text-[11px] font-mono font-extrabold px-2 py-0.5 rounded-full bg-amber-500 text-slate-950">
-                        {curriculumCount} মডিউল • {resourcesCount} রিসোর্স
-                      </span>
-                    </button>
-                  </div>
+                      </li>
+                    ))}
+                  </ul>
                 </div>
               </div>
 
-              {/* Footer Stats */}
-              <div className={`pt-4 mt-4 border-t flex items-center justify-between text-xs ${isLight ? "border-slate-100 text-slate-600" : "border-slate-800 text-slate-400"}`}>
-                <button
-                  type="button"
-                  onClick={() => setRosterFor(batch)}
-                  title="এই কোর্সের ট্রেইনি তালিকা দেখুন ও ম্যানেজ করুন"
-                  className={`flex items-center gap-1.5 -mx-2 px-2 py-1 rounded-lg cursor-pointer transition-colors text-left ${
-                    isLight ? "hover:bg-amber-50" : "hover:bg-slate-800"
-                  }`}
+              <div className="flex flex-wrap items-center gap-2.5 border-t border-line bg-sunk px-5 py-3.5 sm:px-6">
+                {state === "draft" && mayUpdate ? (
+                  <Btn v="p" size="sm" icon={Rocket} disabled={working} onClick={() => changeState(batch, "published")}>
+                    প্রকাশ করুন
+                  </Btn>
+                ) : null}
+                <Btn
+                  v={state === "draft" ? undefined : "p"}
+                  size="sm"
+                  icon={Layers}
+                  onClick={() => {
+                    setSelectedCourseForCurriculum(batch);
+                    setCurriculumTab("curriculum");
+                  }}
                 >
-                  <Users className="w-4 h-4 text-amber-500" />
-                  <span>
-                    ভ্যালিড পেমেন্ট ট্রেইনি: <strong className={isLight ? "text-slate-900" : "text-white"}>{batch.enrolledCount || 0}</strong> / {batch.maxSeats ?? 0}
-                  </span>
-                  <span className={`text-[10px] font-extrabold underline underline-offset-2 ${isLight ? "text-indigo-700" : "text-indigo-300"}`}>তালিকা</span>
-                </button>
-
-                <span className={`text-[10px] font-extrabold px-2.5 py-0.5 rounded-full border ${statusCls(batch.status, isLight)}`}>
-                  {batch.status || "—"}
+                  কারিকুলাম সাজান
+                </Btn>
+                {mayUpdate && (
+                  <Btn size="sm" icon={Pencil} disabled={working} onClick={() => startEdit(batch)}>
+                    তথ্য এডিট
+                  </Btn>
+                )}
+                <Btn size="sm" icon={Users} onClick={() => setRosterFor(batch)}>
+                  ভর্তি তালিকা
+                </Btn>
+                <span className="k-meta hidden min-w-0 flex-1 truncate text-right md:block" title={batch.stateChangedBy || undefined}>
+                  {batch.stateChangedAt ? `${meta.label}, ${dateTime(batch.stateChangedAt, { time: false })} থেকে` : ""}
                 </span>
+                <MoreMenu
+                  className="ml-auto md:ml-0"
+                  label={`${batch.name}: আরও কাজ`}
+                  items={[
+                    can("classes") && { icon: CalendarDays, label: "ক্লাস শিডিউল দেখুন", onSelect: () => router.push("/admin/classes") },
+                    mayCreate && { icon: Copy, label: "ডুপ্লিকেট করুন", disabled: working, onSelect: () => openDuplicate(batch) },
+                    ...(mayUpdate ? stateActions(state, enrolled) : []).filter((x) => !(state === "draft" && x.to === "published")).map((x) => ({ icon: x.icon, label: x.label, disabled: working, onSelect: () => changeState(batch, x.to) })),
+                    isSuper && { icon: Trash2, label: "কোর্স মুছে ফেলুন", danger: true, disabled: working, onSelect: () => handleDeleteCourse(batch) },
+                  ]}
+                />
               </div>
-
-              {/* Publishing actions: publish / unpublish / archive / restore / draft + duplicate */}
-              <div className={`pt-4 border-t space-y-2.5 ${isLight ? "border-slate-100" : "border-slate-800"}`}>
-                <div className="flex flex-wrap items-center gap-2">
-                  {(mayUpdate ? stateActions(state, batch.enrolledCount || 0) : []).map((action) => {
-                    const Icon = action.icon;
-                    return (
-                      <button
-                        key={action.to}
-                        type="button"
-                        title={action.title}
-                        onClick={() => changeState(batch, action.to)}
-                        disabled={working || saving}
-                        className={`px-3 py-1.5 rounded-xl border text-xs font-bold flex items-center gap-1.5 transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed ${actionCls(action.tone, isLight)}`}
-                      >
-                        <Icon className="w-3.5 h-3.5" /> {working ? "অপেক্ষা করুন..." : action.label}
-                      </button>
-                    );
-                  })}
-                  <button
-                    type="button"
-                    title="Duplicate — এই কোর্সের কপি নতুন ড্রাফট হিসেবে তৈরি করুন"
-                    onClick={() => openDuplicate(batch)}
-                    disabled={!mayCreate || working || saving}
-                    className={`px-3 py-1.5 rounded-xl border text-xs font-bold flex items-center gap-1.5 transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed ${actionCls("muted", isLight)}`}
-                  >
-                    <Copy className="w-3.5 h-3.5" /> ডুপ্লিকেট
-                  </button>
-                </div>
-                <p className={`text-[10px] font-medium leading-relaxed ${isLight ? "text-slate-500" : "text-slate-500"}`}>
-                  {STATE_META[state].hint}
-                  {batch.stateChangedAt && (
-                    <span className="font-mono">
-                      {" "}• {COURSE_STATE_LABEL[state]}: {formatDate(batch.stateChangedAt)}
-                      {batch.stateChangedBy ? ` (${batch.stateChangedBy})` : ""}
-                    </span>
-                  )}
-                </p>
-              </div>
-            </div>
+            </article>
           );
         })}
       </div>
 
-      {/* CURRICULUM & RESOURCES FULL MODAL */}
-      {selectedCourseForCurriculum && (
-        <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4 overflow-y-auto">
-          <div
-            className={`rounded-3xl p-6 sm:p-8 max-w-4xl w-full shadow-2xl space-y-6 my-8 border transition-all ${
-              isLight ? "bg-white border-slate-200" : "bg-slate-900 border-slate-800"
-            }`}
+      {/* Course details form */}
+      {editingId && draft && (
+        <Modal
+          title="কোর্সের তথ্য"
+          sub={draft.name}
+          width="max-w-2xl"
+          onClose={cancelEdit}
+          footer={
+            <>
+              <Btn onClick={cancelEdit} disabled={saving}>
+                বাতিল
+              </Btn>
+              <Btn v="p" onClick={handleSaveCard} disabled={saving}>
+                {saving ? "সংরক্ষণ হচ্ছে…" : "সংরক্ষণ করুন"}
+              </Btn>
+            </>
+          }
+        >
+          <form
+            className="grid gap-4 sm:grid-cols-6"
+            onSubmit={(e) => {
+              e.preventDefault();
+              handleSaveCard();
+            }}
           >
-            {/* Modal Header */}
-            <div className={`flex items-center justify-between border-b pb-4 ${isLight ? "border-slate-200" : "border-slate-800"}`}>
-              <div>
-                <div className="flex items-center gap-2">
-                  <span className="px-2.5 py-0.5 rounded-md font-mono text-[11px] font-bold bg-amber-500 text-slate-950">
-                    {selectedCourseForCurriculum.courseId}
-                  </span>
-                  <h2 className={`text-lg font-black ${isLight ? "text-slate-900" : "text-white"}`}>
-                    {selectedCourseForCurriculum.name}
-                  </h2>
-                </div>
-                <p className={`text-xs mt-1 font-medium ${isLight ? "text-slate-600" : "text-slate-400"}`}>
-                  TOT কারিকুলাম ও ক্লাসের স্টাডি ম্যাটেরিয়ালস ম্যানেজার — প্রতিটি পরিবর্তন সাথে সাথে ডাটাবেজে সংরক্ষিত হয়
-                  {saving && <span className="ml-2 text-amber-500 font-bold">• সংরক্ষণ হচ্ছে...</span>}
-                </p>
-              </div>
-
-              <button
-                onClick={() => setSelectedCourseForCurriculum(null)}
-                className={`p-2 rounded-xl border transition-colors cursor-pointer ${
-                  isLight
-                    ? "bg-slate-100 hover:bg-slate-200 border-slate-300 text-slate-700"
-                    : "bg-slate-800 hover:bg-slate-700 border-slate-700 text-slate-300"
-                }`}
-              >
-                <X className="w-5 h-5" />
-              </button>
-            </div>
-
-            {/* Modal Navigation Tabs */}
-            <div className="flex items-center justify-between gap-4">
-              <div
-                className={`flex items-center gap-1.5 p-1 rounded-2xl border ${
-                  isLight ? "bg-slate-100 border-slate-300" : "bg-slate-950 border-slate-800"
-                }`}
-              >
-                <button
-                  type="button"
-                  onClick={() => setCurriculumTab("curriculum")}
-                  className={`px-4 py-2 rounded-xl text-xs font-bold flex items-center gap-2 transition-all cursor-pointer ${
-                    curriculumTab === "curriculum"
-                      ? "bg-amber-500 text-slate-950 shadow-md font-black"
-                      : isLight
-                      ? "text-slate-700 hover:text-slate-950"
-                      : "text-slate-400 hover:text-white"
-                  }`}
-                >
-                  <Layers className="w-4 h-4" />
-                  <span>কারিকুলাম ও মডিউল ({selectedCourseForCurriculum.curriculum?.length || 0})</span>
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => setCurriculumTab("resources")}
-                  className={`px-4 py-2 rounded-xl text-xs font-bold flex items-center gap-2 transition-all cursor-pointer ${
-                    curriculumTab === "resources"
-                      ? "bg-amber-500 text-slate-950 shadow-md font-black"
-                      : isLight
-                      ? "text-slate-700 hover:text-slate-950"
-                      : "text-slate-400 hover:text-white"
-                  }`}
-                >
-                  <FolderDown className="w-4 h-4" />
-                  <span>স্টাডি বুকস ও ফাইলস ({selectedCourseForCurriculum.resources?.length || 0})</span>
-                </button>
-              </div>
-
-              {curriculumTab === "curriculum" ? (
-                <div className="flex items-center gap-2">
-                  <button
-                    type="button"
-                    onClick={handleReloadOfficialCurriculum}
-                    disabled={saving}
-                    className={`px-3 py-1.5 rounded-xl border text-xs font-bold flex items-center gap-1.5 transition-colors cursor-pointer disabled:opacity-50 ${
-                      isLight
-                        ? "bg-amber-50 hover:bg-amber-100 text-amber-900 border-amber-300 shadow-xs"
-                        : "bg-amber-500/10 hover:bg-amber-500/20 text-amber-300 border-amber-500/30"
-                    }`}
-                    title="পোস্টার অনুযায়ী অফিসিয়াল কারিকুলাম রিলোড করুন"
-                  >
-                    <RotateCcw className="w-3.5 h-3.5 text-amber-500" />
-                    <span className="hidden sm:inline">পোস্টার কারিকুলাম রিলোড</span>
-                    <span className="sm:hidden">রিলোড</span>
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={openAddModule}
-                    disabled={saving || !mayUpdate}
-                    className="px-4 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-black text-xs flex items-center gap-1.5 shadow-sm cursor-pointer disabled:opacity-50"
-                  >
-                    <Plus className="w-4 h-4" /> নতুন সেশন
-                  </button>
-                </div>
-              ) : (
-                <button
-                  type="button"
-                  onClick={() => setShowAddResourceModal(true)}
-                  disabled={!mayUpdate}
-                  className="px-4 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-black text-xs flex items-center gap-1.5 shadow-sm cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
-                >
-                  <Plus className="w-4 h-4" /> নতুন স্টাডি ফাইল
-                </button>
-              )}
-            </div>
-
-            {/* TAB CONTENT: CURRICULUM MODULES */}
-            {curriculumTab === "curriculum" && (
-              <div className="space-y-4 max-h-[55vh] overflow-y-auto pr-1">
-                {(selectedCourseForCurriculum.curriculum || []).length === 0 ? (
-                  <div className="text-center py-10 text-slate-400 text-xs">
-                    কোনো মডিউল ডাটা নেই। উপরে &apos;নতুন মডিউল&apos; বাটনে ক্লিক করে যোগ করুন।
-                  </div>
-                ) : (
-                  selectedCourseForCurriculum.curriculum.map((mod, modIdx) => (
-                    <div
-                      key={mod._id || modIdx}
-                      className={`p-5 rounded-3xl border space-y-3.5 transition-all ${
-                        isLight ? "bg-white border-slate-200 shadow-sm" : "bg-slate-950 border-slate-800 shadow-md"
-                      }`}
-                    >
-                      <div className="flex items-start justify-between gap-3">
-                        <div className="space-y-2 flex-1 min-w-0">
-                          {/* Badges Row */}
-                          <div className="flex flex-wrap items-center gap-2">
-                            {mod.sessionBadge ? (
-                              <span className="px-3 py-1 rounded-full font-mono text-[11px] font-black bg-gradient-to-r from-amber-500 to-amber-600 text-slate-950 shadow-xs tracking-wider">
-                                {mod.sessionBadge}
-                              </span>
-                            ) : (
-                              <span className="px-2.5 py-0.5 rounded-full font-mono text-[10px] font-black bg-amber-500/20 text-amber-700 dark:text-amber-400 border border-amber-500/30">
-                                MODULE {mod.moduleNo || modIdx + 1}
-                              </span>
-                            )}
-
-                            {(mod.sessionDate || mod.liveDate) && (
-                              <span className={`inline-flex items-center gap-1 text-[11px] font-bold px-2.5 py-0.5 rounded-full border ${
-                                isLight ? "bg-slate-100 text-slate-700 border-slate-200" : "bg-slate-900 text-slate-300 border-slate-800"
-                              }`}>
-                                <Calendar className="w-3 h-3 text-amber-500" />
-                                {mod.sessionDate || mod.liveDate}
-                              </span>
-                            )}
-
-                            {(mod.sessionTime || mod.duration) && (
-                              <span className={`inline-flex items-center gap-1 text-[11px] font-mono font-bold px-2.5 py-0.5 rounded-full border ${
-                                isLight ? "bg-slate-100 text-slate-700 border-slate-200" : "bg-slate-900 text-slate-300 border-slate-800"
-                              }`}>
-                                <Clock className="w-3 h-3 text-amber-500" />
-                                {mod.sessionTime || mod.duration}
-                              </span>
-                            )}
-                          </div>
-
-                          {/* Session Title */}
-                          <h4 className={`text-sm sm:text-base font-black leading-snug tracking-tight ${isLight ? "text-slate-900" : "text-white"}`}>
-                            {mod.title}
-                          </h4>
-
-                          {/* Theme Quote Box (from poster) */}
-                          {mod.themeQuote && (
-                            <div className={`p-3 rounded-2xl border text-xs leading-relaxed italic ${
-                              isLight
-                                ? "bg-amber-50/70 border-amber-200/80 text-slate-800"
-                                : "bg-amber-950/20 border-amber-500/20 text-amber-200/90"
-                            }`}>
-                              <span className="font-bold not-italic text-amber-600 dark:text-amber-400 block mb-1 text-[10px] uppercase tracking-wider">
-                                📖 SESSION THEME:
-                              </span>
-                              {mod.themeQuote}
-                            </div>
-                          )}
-
-                          {mod.description && !mod.themeQuote && (
-                            <p className={`text-[11px] leading-relaxed ${isLight ? "text-slate-600" : "text-slate-400"}`}>
-                              {mod.description}
-                            </p>
-                          )}
-
-                          {/* Session Trainer Box (from poster) */}
-                          {mod.trainerName && (
-                            <div className={`flex items-start gap-3 p-3 rounded-2xl border ${
-                              isLight ? "bg-slate-50 border-slate-200" : "bg-slate-900/60 border-slate-800"
-                            }`}>
-                              <div className="w-9 h-9 rounded-xl bg-gradient-to-tr from-amber-500 to-amber-600 text-slate-950 font-black flex items-center justify-center text-sm shadow shrink-0 mt-0.5">
-                                {mod.trainerName[0]}
-                              </div>
-                              <div className="text-xs min-w-0 flex-1">
-                                <div className="flex items-center gap-1.5 flex-wrap">
-                                  <span className="text-[9px] font-extrabold px-1.5 py-0.2 rounded bg-amber-500/20 text-amber-700 dark:text-amber-400 border border-amber-500/30">
-                                    SESSION TRAINER
-                                  </span>
-                                  <span className={`font-black ${isLight ? "text-slate-900" : "text-white"}`}>
-                                    {mod.trainerName}
-                                  </span>
-                                </div>
-                                {mod.trainerRole && (
-                                  <p className={`text-[11px] font-medium mt-0.5 ${isLight ? "text-slate-600" : "text-slate-400"}`}>
-                                    {mod.trainerRole}
-                                  </p>
-                                )}
-                                {mod.trainerQualifications && (
-                                  <p className={`text-[10px] font-mono mt-0.5 ${isLight ? "text-amber-800" : "text-amber-300/90"}`}>
-                                    🎓 {mod.trainerQualifications}
-                                  </p>
-                                )}
-                              </div>
-                            </div>
-                          )}
-                        </div>
-
-                        <div className="flex items-center gap-1.5 shrink-0">
-                          <button
-                            type="button"
-                            onClick={() => handleAddLessonToModule(modIdx)}
-                            disabled={saving || !mayUpdate}
-                            className={`px-2.5 py-1 rounded-lg text-[11px] font-bold border flex items-center gap-1 cursor-pointer disabled:opacity-50 ${
-                              isLight
-                                ? "bg-white hover:bg-slate-100 border-slate-300 text-slate-800"
-                                : "bg-slate-900 hover:bg-slate-800 border-slate-700 text-slate-200"
-                            }`}
-                          >
-                            <Plus className="w-3.5 h-3.5 text-amber-500" /> লেসন
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => openEditModule(modIdx)}
-                            disabled={saving || !mayUpdate}
-                            className="p-1.5 rounded-lg text-slate-500 hover:text-amber-600 hover:bg-amber-500/10 border border-slate-300 dark:border-slate-700 cursor-pointer disabled:opacity-50"
-                            title="মডিউল সম্পাদনা করুন"
-                          >
-                            <Edit className="w-3.5 h-3.5" />
-                          </button>
-                          {isSuper && (
-                            <button
-                              type="button"
-                              onClick={() => handleDeleteModule(modIdx)}
-                              disabled={saving}
-                              className="p-1.5 rounded-lg text-rose-600 hover:bg-rose-500/10 border border-rose-500/30 cursor-pointer disabled:opacity-50"
-                              title="মডিউল মুছুন"
-                            >
-                              <Trash2 className="w-3.5 h-3.5" />
-                            </button>
-                          )}
-                        </div>
-                      </div>
-
-                      {/* Topics pills */}
-                      {mod.topics && mod.topics.length > 0 && (
-                        <div className="flex flex-wrap gap-1.5 pt-1">
-                          {mod.topics.map((t, tidx) => (
-                            <span
-                              key={tidx}
-                              className={`text-[10px] font-bold px-2 py-0.5 rounded-md border ${
-                                isLight
-                                  ? "bg-white border-slate-300 text-slate-700"
-                                  : "bg-slate-900 border-slate-800 text-slate-300"
-                              }`}
-                            >
-                              #{t}
-                            </span>
-                          ))}
-                        </div>
-                      )}
-
-                      {/* Lessons list */}
-                      {mod.lessons && mod.lessons.length > 0 && (
-                        <div className={`mt-2 pt-2 border-t space-y-1.5 ${isLight ? "border-slate-200" : "border-slate-850"}`}>
-                          <span className={`text-[10px] font-extrabold uppercase tracking-wider block ${isLight ? "text-slate-500" : "text-slate-500"}`}>
-                            লাইভ ক্লাস ও লেসন সূচি ({mod.lessons.length}টি সেশন)
-                          </span>
-                          {mod.lessons.map((les, lidx) => (
-                            <div
-                              key={lidx}
-                              className={`flex items-center justify-between p-2 rounded-xl text-xs border ${
-                                isLight ? "bg-white border-slate-200" : "bg-slate-900 border-slate-800"
-                              }`}
-                            >
-                              <div className="flex items-center gap-2 truncate">
-                                <span className="w-5 h-5 rounded-full bg-amber-500/20 text-amber-700 dark:text-amber-400 font-bold flex items-center justify-center text-[10px] shrink-0 font-mono">
-                                  {les.lessonNo || lidx + 1}
-                                </span>
-                                <span className={`font-semibold truncate ${isLight ? "text-slate-900" : "text-slate-200"}`}>
-                                  {les.title}
-                                </span>
-                              </div>
-                              <span className={`text-[10px] font-mono px-2 py-0.5 rounded border shrink-0 ${isLight ? "bg-slate-100 text-slate-600 border-slate-200" : "bg-slate-950 text-slate-400 border-slate-800"}`}>
-                                {les.duration || "৪৫ মিনিট"}
-                              </span>
-                            </div>
-                          ))}
-                        </div>
-                      )}
-                    </div>
-                  ))
-                )}
-              </div>
-            )}
-
-            {/* TAB CONTENT: STUDY RESOURCES & MATERIALS */}
-            {curriculumTab === "resources" && (
-              <div className="space-y-4 max-h-[55vh] overflow-y-auto pr-1">
-                {(selectedCourseForCurriculum.resources || []).length === 0 ? (
-                  <div className="text-center py-10 text-slate-400 text-xs">
-                    কোনো স্টাডি ফাইল বা বই যুক্ত নেই। &apos;নতুন স্টাডি ফাইল&apos; বাটনে ক্লিক করে যোগ করুন।
-                  </div>
-                ) : (
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
-                    {selectedCourseForCurriculum.resources.map((res, resIdx) => (
-                      <div
-                        key={res._id || res.resourceId || resIdx}
-                        className={`p-4 rounded-2xl border flex flex-col justify-between space-y-3 transition-all ${
-                          isLight ? "bg-slate-50 border-slate-200" : "bg-slate-950 border-slate-800"
-                        }`}
-                      >
-                        <div className="space-y-1.5">
-                          <div className="flex items-center justify-between">
-                            <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-500/20 text-emerald-700 dark:text-emerald-400 border border-emerald-500/30">
-                              {res.category || "স্টাডি ম্যাটেরিয়াল"}
-                            </span>
-
-                            {isSuper && (
-                              <button
-                                type="button"
-                                onClick={() => handleDeleteResource(resIdx)}
-                                disabled={saving}
-                                className="text-rose-600 hover:text-rose-500 cursor-pointer p-1 disabled:opacity-50"
-                                title="ফাইল মুছুন"
-                              >
-                                <Trash2 className="w-3.5 h-3.5" />
-                              </button>
-                            )}
-                          </div>
-
-                          <h4 className={`text-xs sm:text-sm font-black leading-snug ${isLight ? "text-slate-900" : "text-white"}`}>
-                            {res.title}
-                          </h4>
-
-                          {res.desc && (
-                            <p className={`text-[11px] line-clamp-2 ${isLight ? "text-slate-600" : "text-slate-400"}`}>
-                              {res.desc}
-                            </p>
-                          )}
-                        </div>
-
-                        <div className="flex items-center justify-between pt-2 border-t border-slate-200 dark:border-slate-850 text-xs">
-                          <span className={`text-[10px] font-mono font-bold ${isLight ? "text-slate-500" : "text-slate-400"}`}>
-                            {res.format || "—"}{res.size ? ` • ${res.size}` : ""}{res.isDownloadable === false ? " • শুধু ভিউ" : ""}
-                          </span>
-
-                          {res.fileUrl ? (
-                            <a
-                              href={res.fileUrl}
-                              target="_blank"
-                              rel="noreferrer"
-                              className="px-2.5 py-1 rounded-lg bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold text-[10px] flex items-center gap-1"
-                            >
-                              <Download className="w-3 h-3" /> ডাউনলোড লিংক
-                            </a>
-                          ) : (
-                            <span className="text-[10px] font-bold text-rose-500">লিংক নেই</span>
-                          )}
-                        </div>
-                      </div>
-                    ))}
-                  </div>
-                )}
-              </div>
-            )}
-
-            {/* Modal Bottom Close */}
-            <div className={`pt-3 border-t flex justify-end ${isLight ? "border-slate-200" : "border-slate-800"}`}>
-              <button
-                type="button"
-                onClick={() => setSelectedCourseForCurriculum(null)}
-                className="px-5 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-black text-xs cursor-pointer"
-              >
-                সম্পন্ন
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* ADD MODULE MODAL */}
-      {showAddModuleModal && (
-        <div className="fixed inset-0 z-60 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4">
-          <div
-            className={`rounded-3xl p-6 max-w-lg w-full shadow-2xl space-y-4 border ${
-              isLight ? "bg-white border-slate-200" : "bg-slate-900 border-slate-800"
-            }`}
-          >
-            <div className="flex items-center justify-between border-b pb-3 border-slate-200 dark:border-slate-800">
-              <h3 className={`font-black text-sm ${isLight ? "text-slate-900" : "text-white"}`}>
-                {editingModuleIndex !== null ? "মডিউল সম্পাদনা করুন" : "নতুন কারিকুলাম মডিউল যুক্ত করুন"}
-              </h3>
-              <button onClick={() => setShowAddModuleModal(false)} className="text-slate-400 hover:text-white">
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-
-            <form onSubmit={handleSaveModule} className="space-y-3 text-xs">
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="block font-bold mb-1">সেশন ব্যাজ / নম্বর</label>
-                  <input
-                    type="text"
-                    value={newModule.sessionBadge}
-                    onChange={(e) => setNewModule({ ...newModule, sessionBadge: e.target.value })}
-                    placeholder="যেমন: SESSION 01 / ORIENTATION"
-                    className="w-full font-mono font-bold px-3 py-2 rounded-xl border text-amber-600"
-                    required
-                  />
-                </div>
-                <div>
-                  <label className="block font-bold mb-1">সময়কাল</label>
-                  <input
-                    type="text"
-                    value={newModule.duration}
-                    onChange={(e) => setNewModule({ ...newModule, duration: e.target.value })}
-                    placeholder="যেমন: ১ ঘণ্টা / ৪৫ মিনিট"
-                    className="w-full px-3 py-2 rounded-xl border"
-                  />
-                </div>
-              </div>
-
-              <div>
-                <label className="block font-bold mb-1">সেশন শিরোনাম (Topic Title) *</label>
-                <input
-                  type="text"
-                  value={newModule.title}
-                  onChange={(e) => setNewModule({ ...newModule, title: e.target.value })}
-                  placeholder="যেমন: THE QUR'ANIC TEACHER : Purpose, Mindset & the Art of Inspiring"
-                  className="w-full font-bold px-3 py-2 rounded-xl border"
-                  required
-                />
-              </div>
-
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="block font-bold mb-1">সেশন তারিখ (Date)</label>
-                  <input
-                    type="date"
-                    value={newModule.sessionIso || ""}
-                    onChange={(e) => {
-                      const formatted = formatSessionDate(e.target.value);
-                      setNewModule({
-                        ...newModule,
-                        sessionIso: e.target.value,
-                        sessionDate: formatted,
-                        liveDate: formatted,
-                      });
-                    }}
-                    className="w-full px-3 py-2 rounded-xl border"
-                  />
-                  {newModule.sessionDate && (
-                    <p className="text-[11px] mt-1 text-slate-500">সংরক্ষিত হবে: {newModule.sessionDate}</p>
-                  )}
-                </div>
-                <div>
-                  <label className="block font-bold mb-1">সেশন সময় (Time)</label>
-                  <div className="grid grid-cols-2 gap-2">
-                    <input
-                      type="time"
-                      aria-label="শুরুর সময়"
-                      value={newModule.sessionStart || ""}
-                      onChange={(e) =>
-                        setNewModule({
-                          ...newModule,
-                          sessionStart: e.target.value,
-                          sessionTime: formatSessionTime(e.target.value, newModule.sessionEnd),
-                        })
-                      }
-                      className="w-full px-3 py-2 rounded-xl border"
-                    />
-                    <input
-                      type="time"
-                      aria-label="শেষ সময় (ঐচ্ছিক)"
-                      value={newModule.sessionEnd || ""}
-                      onChange={(e) =>
-                        setNewModule({
-                          ...newModule,
-                          sessionEnd: e.target.value,
-                          sessionTime: formatSessionTime(newModule.sessionStart, e.target.value),
-                        })
-                      }
-                      className="w-full px-3 py-2 rounded-xl border"
-                    />
-                  </div>
-                  <p className="text-[11px] mt-1 text-slate-500">
-                    শুরু ও শেষ (ঐচ্ছিক)।{newModule.sessionTime ? ` সংরক্ষিত হবে: ${newModule.sessionTime}` : ""}
-                  </p>
-                </div>
-              </div>
-
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="block font-bold mb-1">ট্রেইনার নাম (ইনস্ট্রাক্টর তালিকা থেকে)</label>
-                  <select
-                    value={newModule.trainerName}
-                    onChange={(e) => {
-                      const picked = instructors.find((i) => i.fullName === e.target.value);
-                      setNewModule({
-                        ...newModule,
-                        trainerName: e.target.value,
-                        // Fill the role from the instructor's designation; still editable below.
-                        trainerRole: picked?.designation || "",
-                      });
-                    }}
-                    className="w-full font-bold px-3 py-2 rounded-xl border"
-                  >
-                    <option value="">— ইনস্ট্রাক্টর নির্বাচন করুন —</option>
-                    {instructors.map((i) => (
-                      <option key={i._id} value={i.fullName}>
-                        {i.fullName}
-                        {i.designation ? ` (${i.designation})` : ""}
+            {[
+              { f: "name", label: "কোর্সের নাম", required: true, span: "sm:col-span-6" },
+              {
+                f: "nextCourseId",
+                label: "কোর্স আইডি",
+                span: "sm:col-span-2",
+                disabled: OFFICIAL_COURSE_IDS.includes(draft.courseId),
+                hint: OFFICIAL_COURSE_IDS.includes(draft.courseId) ? "অফিশিয়াল ব্যাচের আইডি বদলানো যায় না।" : null,
+                upper: true,
+              },
+              { f: "tag", label: "ট্যাগ", span: "sm:col-span-2" },
+              { f: "track", label: "ব্যাচ", span: "sm:col-span-2", options: [["men", "পুরুষ"], ["women", "নারী"], ["general", "সাধারণ"]] },
+              { f: "fee", label: "কোর্স ফি (টাকা)", type: "number", span: "sm:col-span-2" },
+              { f: "regularFee", label: "আগের ফি (কাটা দাম)", type: "number", span: "sm:col-span-2" },
+              { f: "maxSeats", label: "মোট আসন", type: "number", span: "sm:col-span-2" },
+              { f: "orientationDate", label: "ওরিয়েন্টেশনের তারিখ", span: "sm:col-span-3" },
+              { f: "orientationTime", label: "সময়", span: "sm:col-span-3" },
+              { f: "routine", label: "ক্লাস রুটিন", span: "sm:col-span-3" },
+              { f: "duration", label: "মেয়াদ", span: "sm:col-span-3" },
+              { f: "instructor", label: "প্রধান ট্রেইনার", span: "sm:col-span-3" },
+              { f: "status", label: "ভর্তির অবস্থা", span: "sm:col-span-3", options: STATUSES.map((x) => [x, STATUS_LABEL[x]]) },
+              { f: "meetLink", label: "মিট লিংক", type: "url", placeholder: "https://meet.google.com/…", span: "sm:col-span-6" },
+              { f: "whatsappLink", label: "WhatsApp গ্রুপ লিংক", type: "url", placeholder: "https://chat.whatsapp.com/…", span: "sm:col-span-6" },
+            ].map(({ f, label, span, required, hint, options, type = "text", disabled, upper, placeholder }) => (
+              <Field key={f} label={label} required={required} hint={hint} className={span}>
+                {options ? (
+                  <select value={draft[f] || options[0][0]} onChange={(e) => setDraftField(f, e.target.value)} className="k-inp">
+                    {options.map(([value, text]) => (
+                      <option key={value} value={value}>
+                        {text}
                       </option>
                     ))}
-                    {newModule.trainerName && !instructors.some((i) => i.fullName === newModule.trainerName) && (
-                      <option value={newModule.trainerName}>{newModule.trainerName} (তালিকায় নেই)</option>
-                    )}
                   </select>
-                  {instructors.length === 0 && (
-                    <p className="text-[11px] mt-1 text-amber-600">
-                      সক্রিয় কোনো ইনস্ট্রাক্টর নেই। আগে ইনস্ট্রাক্টর যোগ করুন।
-                    </p>
-                  )}
-                </div>
-                <div>
-                  <label className="block font-bold mb-1">ট্রেইনার পদবী (Trainer Role)</label>
+                ) : (
                   <input
-                    type="text"
-                    value={newModule.trainerRole}
-                    onChange={(e) => setNewModule({ ...newModule, trainerRole: e.target.value })}
-                    placeholder="যেমন: Senior Operation Executive"
-                    className="w-full px-3 py-2 rounded-xl border"
+                    type={type}
+                    min={type === "number" ? "0" : undefined}
+                    disabled={disabled}
+                    placeholder={placeholder}
+                    autoFocus={editFocus === f}
+                    value={draft[f] ?? ""}
+                    onChange={(e) => setDraftField(f, upper ? e.target.value.toUpperCase() : e.target.value)}
+                    className="k-inp"
                   />
-                </div>
-              </div>
-
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <div>
-                  <label className="block font-bold mb-1">আলাদা ক্লাস মিট লিংক (ঐচ্ছিক)</label>
-                  <input
-                    type="url"
-                    value={newModule.meetLink || ""}
-                    onChange={(e) => setNewModule({ ...newModule, meetLink: e.target.value })}
-                    placeholder="https://meet.google.com/..."
-                    className="w-full font-mono px-3 py-2 rounded-xl border"
-                  />
-                </div>
-                <div>
-                  <label className="block font-bold mb-1">রেকর্ডিং লিংক (ঐচ্ছিক)</label>
-                  <input
-                    type="url"
-                    value={newModule.recordingUrl || ""}
-                    onChange={(e) => setNewModule({ ...newModule, recordingUrl: e.target.value })}
-                    placeholder="https://drive.google.com/..."
-                    className="w-full font-mono px-3 py-2 rounded-xl border"
-                  />
-                </div>
-              </div>
-
-              <div className="pt-2 flex justify-end gap-2 border-t border-slate-200 dark:border-slate-800">
-                <button
-                  type="button"
-                  onClick={() => setShowAddModuleModal(false)}
-                  className="px-4 py-2 rounded-xl border text-xs font-bold"
-                >
-                  বাতিল
-                </button>
-                <button
-                  type="submit"
-                  disabled={saving}
-                  className="px-5 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-black text-xs cursor-pointer disabled:opacity-50"
-                >
-                  {saving ? "সংরক্ষণ হচ্ছে..." : "✓ মডিউল সেভ করুন"}
-                </button>
-              </div>
-            </form>
-          </div>
-        </div>
+                )}
+              </Field>
+            ))}
+            <Field label="সংক্ষিপ্ত বিবরণ" className="sm:col-span-6">
+              <textarea rows={3} value={draft.summary || ""} onChange={(e) => setDraftField("summary", e.target.value)} className="k-inp" />
+            </Field>
+            <button type="submit" className="hidden" />
+          </form>
+        </Modal>
       )}
 
-      {/* ADD RESOURCE MODAL */}
+      {/* Curriculum and study files of one course */}
+      {selectedCourseForCurriculum && (
+        <Modal title={selectedCourseForCurriculum.name} sub={saving ? "সংরক্ষণ হচ্ছে…" : `${selectedCourseForCurriculum.courseId}, যা বদলাবেন সাথে সাথে সংরক্ষণ হবে`} width="max-w-4xl" onClose={() => setSelectedCourseForCurriculum(null)}>
+          <Tabs
+            label="কারিকুলাম"
+            value={curriculumTab}
+            onChange={setCurriculumTab}
+            items={[
+              { id: "curriculum", label: "ক্লাস ও মডিউল", count: selectedCourseForCurriculum.curriculum?.length || 0 },
+              { id: "resources", label: "স্টাডি ফাইল", count: selectedCourseForCurriculum.resources?.length || 0 },
+            ]}
+          />
+
+          {curriculumTab === "curriculum" && (
+            <>
+              {mayUpdate && (
+                <div className="my-4 flex flex-wrap justify-end gap-2.5">
+                  <Btn size="sm" icon={RotateCcw} onClick={handleReloadOfficialCurriculum} disabled={saving}>
+                    পোস্টারের কারিকুলাম ফেরান
+                  </Btn>
+                  <Btn v="p" size="sm" icon={Plus} onClick={openAddModule} disabled={saving}>
+                    নতুন সেশন
+                  </Btn>
+                </div>
+              )}
+              {(selectedCourseForCurriculum.curriculum || []).length === 0 ? (
+                <Empty icon={Layers} title="এখনো কোনো ক্লাস সাজানো হয়নি">
+                  “নতুন সেশন” দিয়ে প্রথম ক্লাসটি যোগ করুন।
+                </Empty>
+              ) : (
+                <ol className="space-y-3">
+                  {selectedCourseForCurriculum.curriculum.map((mod, modIdx) => {
+                    const when = parseSchedule(mod.sessionDate || mod.liveDate, mod.sessionTime);
+                    return (
+                      <li key={mod._id || modIdx} className="rounded-xl border border-line p-4 sm:p-5">
+                        <div className="flex items-start gap-3">
+                          <div className="min-w-0 flex-1">
+                            <p className="text-sm">
+                              <b className="font-semibold text-brand">{sessionName(mod, modIdx, selectedCourseForCurriculum.curriculum.length)}</b>
+                              <span className="ml-2.5 text-ink-2">
+                                {when ? `${dayMonth(when.at)}${when.hasTime ? `, ${clock(when.at)}` : ""}` : displaySessionDate(mod) || "তারিখ ঠিক হয়নি"}
+                                {mod.duration ? `, ${toBn(mod.duration)}` : ""}
+                              </span>
+                            </p>
+                            <h3 className="mt-1 text-[1.0625rem] font-bold leading-snug">{mod.title}</h3>
+                            {(mod.themeQuote || mod.description) && <p className="k-sub mt-1 line-clamp-3">{mod.themeQuote || mod.description}</p>}
+                            {mod.trainerName && (
+                              <p className="mt-2 text-sm">
+                                <span className="text-ink-2">ট্রেইনার: </span>
+                                <b className="font-semibold">{mod.trainerName}</b>
+                                {mod.trainerRole && <span className="text-ink-2">, {mod.trainerRole}</span>}
+                              </p>
+                            )}
+                          </div>
+                          {mayUpdate && (
+                            <div className="flex shrink-0 gap-2">
+                              <Btn size="sm" icon={Pencil} className="ic" aria-label="ক্লাস এডিট করুন" title="ক্লাস এডিট করুন" disabled={saving} onClick={() => openEditModule(modIdx)} />
+                              <MoreMenu
+                                items={[
+                                  { icon: Plus, label: "লেসন যোগ করুন", disabled: saving, onSelect: () => handleAddLessonToModule(modIdx) },
+                                  isSuper && { icon: Trash2, label: "ক্লাস মুছে ফেলুন", danger: true, disabled: saving, onSelect: () => handleDeleteModule(modIdx) },
+                                ]}
+                              />
+                            </div>
+                          )}
+                        </div>
+                        {mod.topics?.length > 0 && (
+                          <div className="mt-3 flex flex-wrap gap-1.5">
+                            {mod.topics.map((t, i) => (
+                              <Chip key={i} className="!h-auto !whitespace-normal !py-1 !leading-snug">
+                                {t}
+                              </Chip>
+                            ))}
+                          </div>
+                        )}
+                        {mod.lessons?.length > 0 && (
+                          <ol className="mt-3 border-t border-line-2 pt-2">
+                            {mod.lessons.map((les, i) => (
+                              <li key={i} className="flex items-baseline gap-3 py-1 text-sm">
+                                <span className="w-5 shrink-0 text-right font-semibold text-ink-3">{bn(les.lessonNo || i + 1)}</span>
+                                <span className="min-w-0 flex-1">{les.title}</span>
+                                <span className="k-meta shrink-0">{toBn(les.duration || "৪৫ মিনিট")}</span>
+                              </li>
+                            ))}
+                          </ol>
+                        )}
+                      </li>
+                    );
+                  })}
+                </ol>
+              )}
+            </>
+          )}
+
+          {curriculumTab === "resources" && (
+            <>
+              {mayUpdate && (
+                <div className="my-4 flex justify-end">
+                  <Btn v="p" size="sm" icon={Plus} onClick={() => setShowAddResourceModal(true)}>
+                    নতুন স্টাডি ফাইল
+                  </Btn>
+                </div>
+              )}
+              {(selectedCourseForCurriculum.resources || []).length === 0 ? (
+                <Empty icon={FileText} title="এখনো কোনো স্টাডি ফাইল নেই">
+                  বই, শিট বা রুব্রিকের লিংক যোগ করলে ট্রেইনিরা “স্টাডি বই” পেজে পাবেন।
+                </Empty>
+              ) : (
+                <ul className="divide-y divide-line-2">
+                  {selectedCourseForCurriculum.resources.map((res, resIdx) => (
+                    <li key={res._id || res.resourceId || resIdx} className="flex items-center gap-3.5 py-3">
+                      <span className="flex h-11 w-9 shrink-0 items-center justify-center rounded-md bg-brand-soft text-[0.6875rem] font-bold text-brand">{res.format || "FILE"}</span>
+                      <div className="min-w-0 flex-1">
+                        <div className="font-semibold">{res.title}</div>
+                        <div className="k-meta line-clamp-1">
+                          {[res.category, toBn(res.size || ""), res.isDownloadable === false ? "শুধু দেখা যাবে" : "", res.fileUrl ? "" : "লিংক নেই"].filter(Boolean).join(", ")}
+                        </div>
+                      </div>
+                      {res.fileUrl && <Btn size="sm" icon={res.isDownloadable === false ? Eye : Download} className="ic" href={res.fileUrl} external aria-label="ফাইল খুলুন" title="ফাইল খুলুন" />}
+                      {isSuper && <Btn size="sm" icon={Trash2} className="ic" disabled={saving} onClick={() => handleDeleteResource(resIdx)} aria-label="ফাইল মুছে ফেলুন" title="ফাইল মুছে ফেলুন" />}
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </>
+          )}
+        </Modal>
+      )}
+
+      {/* One class of the curriculum */}
+      {showAddModuleModal && (
+        <Modal
+          title={editingModuleIndex !== null ? "ক্লাস এডিট করুন" : "নতুন ক্লাস"}
+          sub={selectedCourseForCurriculum?.name}
+          width="max-w-2xl"
+          onClose={() => setShowAddModuleModal(false)}
+          footer={
+            <>
+              <Btn onClick={() => setShowAddModuleModal(false)}>বাতিল</Btn>
+              <Btn v="p" type="submit" form="module-form" disabled={saving}>
+                {saving ? "সংরক্ষণ হচ্ছে…" : "সংরক্ষণ করুন"}
+              </Btn>
+            </>
+          }
+        >
+          <form id="module-form" onSubmit={handleSaveModule} className="grid gap-4 sm:grid-cols-6">
+            <FormField label="সেশন" required className="sm:col-span-2" value={newModule.sessionBadge} onChange={(v) => setNewModule({ ...newModule, sessionBadge: v })} placeholder="SESSION 01" />
+            <FormField label="কতক্ষণ" className="sm:col-span-4" value={newModule.duration} onChange={(v) => setNewModule({ ...newModule, duration: v })} placeholder="১ ঘণ্টা" />
+            <FormField label="ক্লাসের বিষয়" required className="sm:col-span-6" value={newModule.title} onChange={(v) => setNewModule({ ...newModule, title: v })} placeholder="The Qur'anic Teacher: Purpose, Mindset & the Art of Inspiring" />
+            <FormField
+              label="তারিখ"
+              type="date"
+              className="sm:col-span-2"
+              value={newModule.sessionIso}
+              onChange={(v) => {
+                const formatted = formatSessionDate(v);
+                setNewModule({ ...newModule, sessionIso: v, sessionDate: formatted, liveDate: formatted });
+              }}
+              hint={newModule.sessionDate || null}
+            />
+            <FormField
+              label="শুরু"
+              type="time"
+              className="sm:col-span-2"
+              value={newModule.sessionStart}
+              onChange={(v) => setNewModule({ ...newModule, sessionStart: v, sessionTime: formatSessionTime(v, newModule.sessionEnd) })}
+              hint={newModule.sessionTime || null}
+            />
+            <FormField
+              label="শেষ (না দিলেও চলবে)"
+              type="time"
+              className="sm:col-span-2"
+              value={newModule.sessionEnd}
+              onChange={(v) => setNewModule({ ...newModule, sessionEnd: v, sessionTime: formatSessionTime(newModule.sessionStart, v) })}
+            />
+            <FormField
+              label="ট্রেইনার"
+              className="sm:col-span-3"
+              value={newModule.trainerName}
+              onChange={(v) => {
+                // Fill the role from the instructor's designation; still editable beside it.
+                const picked = instructors.find((i) => i.fullName === v);
+                setNewModule({ ...newModule, trainerName: v, trainerRole: picked?.designation || "" });
+              }}
+              options={[
+                ["", "বেছে নিন"],
+                ...instructors.map((i) => [i.fullName, i.designation ? `${i.fullName} (${i.designation})` : i.fullName]),
+                ...(newModule.trainerName && !instructors.some((i) => i.fullName === newModule.trainerName) ? [[newModule.trainerName, `${newModule.trainerName} (তালিকায় নেই)`]] : []),
+              ]}
+              hint={instructors.length === 0 ? "কোনো সক্রিয় ইনস্ট্রাক্টর নেই। আগে ইনস্ট্রাক্টর যোগ করুন।" : null}
+            />
+            <FormField label="ট্রেইনারের পদবি" className="sm:col-span-3" value={newModule.trainerRole} onChange={(v) => setNewModule({ ...newModule, trainerRole: v })} placeholder="Senior Operation Executive" />
+            <FormField label="এই ক্লাসের আলাদা মিট লিংক" type="url" className="sm:col-span-3" value={newModule.meetLink} onChange={(v) => setNewModule({ ...newModule, meetLink: v })} placeholder="https://meet.google.com/…" hint="খালি রাখলে কোর্সের লিংক ব্যবহার হবে।" />
+            <FormField label="রেকর্ডিং লিংক" type="url" className="sm:col-span-3" value={newModule.recordingUrl} onChange={(v) => setNewModule({ ...newModule, recordingUrl: v })} placeholder="https://drive.google.com/…" />
+          </form>
+        </Modal>
+      )}
+
+      {/* New study file */}
       {showAddResourceModal && (
-        <div className="fixed inset-0 z-60 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4">
-          <div
-            className={`rounded-3xl p-6 max-w-lg w-full shadow-2xl space-y-4 border ${
-              isLight ? "bg-white border-slate-200" : "bg-slate-900 border-slate-800"
-            }`}
-          >
-            <div className="flex items-center justify-between border-b pb-3 border-slate-200 dark:border-slate-800">
-              <h3 className={`font-black text-sm ${isLight ? "text-slate-900" : "text-white"}`}>
-                নতুন স্টাডি ফাইল বা বই যুক্ত করুন
-              </h3>
-              <button onClick={() => setShowAddResourceModal(false)} className="text-slate-400 hover:text-white">
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-
-            <form onSubmit={handleAddResource} className="space-y-3 text-xs">
-              <div>
-                <label className="block font-bold mb-1">রিসোর্স / বইয়ের নাম *</label>
-                <input
-                  type="text"
-                  value={newResource.title}
-                  onChange={(e) => setNewResource({ ...newResource, title: e.target.value })}
-                  placeholder="যেমন: ফজর একাডেমি তাজবীদ চার্ট ২০২৬"
-                  className="w-full font-bold px-3 py-2 rounded-xl border"
-                  required
-                />
-              </div>
-
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="block font-bold mb-1">ক্যাটাগরি</label>
-                  <select
-                    value={newResource.category}
-                    onChange={(e) => setNewResource({ ...newResource, category: e.target.value })}
-                    className="w-full px-3 py-2 rounded-xl border"
-                  >
-                    <option value="কুরআন শিক্ষা ও তাজবীদ">কুরআন শিক্ষা ও তাজবীদ</option>
-                    <option value="টিচিং পেডাগজি">টিচিং পেডাগজি</option>
-                    <option value="লেসন প্ল্যান">লেসন প্ল্যান</option>
-                    <option value="ডিজিটাল স্কিলস">ডিজিটাল স্কিলস</option>
-                    <option value="লার্নার সাইকোলজি">লার্নার সাইকোলজি</option>
-                    <option value="সার্টিফিকেশন ও পরীক্ষা">সার্টিফিকেশন ও পরীক্ষা</option>
-                  </select>
-                </div>
-
-                <div>
-                  <label className="block font-bold mb-1">ফাইল ফরম্যাট</label>
-                  <select
-                    value={newResource.format}
-                    onChange={(e) => setNewResource({ ...newResource, format: e.target.value })}
-                    className="w-full px-3 py-2 rounded-xl border"
-                  >
-                    <option value="PDF">PDF ডকুমেন্ট</option>
-                    <option value="DOCX">DOCX ফাইল</option>
-                    <option value="SLIDES">PowerPoint স্লাইড</option>
-                    <option value="VIDEO">রেকর্ডেড ভিডিও</option>
-                    <option value="DRIVE">Google Drive ফোল্ডার</option>
-                    <option value="ZIP">ZIP প্যাকেজ</option>
-                  </select>
-                </div>
-              </div>
-
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="block font-bold mb-1">ফাইল সাইজ</label>
-                  <input
-                    type="text"
-                    value={newResource.size}
-                    onChange={(e) => setNewResource({ ...newResource, size: e.target.value })}
-                    placeholder="যেমন: 4.2 MB"
-                    className="w-full font-mono px-3 py-2 rounded-xl border"
-                  />
-                </div>
-                <div>
-                  <label className="block font-bold mb-1">ডাউনলোডেবল</label>
-                  <select
-                    value={newResource.isDownloadable ? "yes" : "no"}
-                    onChange={(e) => setNewResource({ ...newResource, isDownloadable: e.target.value === "yes" })}
-                    className="w-full px-3 py-2 rounded-xl border"
-                  >
-                    <option value="yes">হ্যাঁ (সরাসরি ডাউনলোড)</option>
-                    <option value="no">না (শুধুমাত্র ভিউ)</option>
-                  </select>
-                </div>
-              </div>
-
-              <div>
-                <label className="block font-bold mb-1">ফাইল ডাউনলোড / ড্রাইভ লিংক *</label>
-                <input
-                  type="url"
-                  value={newResource.fileUrl}
-                  onChange={(e) => setNewResource({ ...newResource, fileUrl: e.target.value })}
-                  placeholder="https://drive.google.com/..."
-                  className="w-full font-mono px-3 py-2 rounded-xl border"
-                  required
-                />
-              </div>
-
-              <div>
-                <label className="block font-bold mb-1">সংক্ষিপ্ত বিবরণ</label>
-                <textarea
-                  value={newResource.desc}
-                  onChange={(e) => setNewResource({ ...newResource, desc: e.target.value })}
-                  rows={2}
-                  className="w-full px-3 py-2 rounded-xl border"
-                  placeholder="ফাইলের মধ্যে কী কী বিষয় কভার করা আছে..."
-                />
-              </div>
-
-              <div className="pt-2 flex justify-end gap-2 border-t border-slate-200 dark:border-slate-800">
-                <button
-                  type="button"
-                  onClick={() => setShowAddResourceModal(false)}
-                  className="px-4 py-2 rounded-xl border text-xs font-bold"
-                >
-                  বাতিল
-                </button>
-                <button
-                  type="submit"
-                  disabled={saving}
-                  className="px-5 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-black text-xs cursor-pointer disabled:opacity-50"
-                >
-                  {saving ? "সংরক্ষণ হচ্ছে..." : "✓ ফাইল যুক্ত করুন"}
-                </button>
-              </div>
-            </form>
-          </div>
-        </div>
+        <Modal
+          title="নতুন স্টাডি ফাইল"
+          sub={selectedCourseForCurriculum?.name}
+          width="max-w-xl"
+          onClose={() => setShowAddResourceModal(false)}
+          footer={
+            <>
+              <Btn onClick={() => setShowAddResourceModal(false)}>বাতিল</Btn>
+              <Btn v="p" type="submit" form="resource-form" disabled={saving}>
+                {saving ? "যোগ হচ্ছে…" : "ফাইল যোগ করুন"}
+              </Btn>
+            </>
+          }
+        >
+          <form id="resource-form" onSubmit={handleAddResource} className="grid gap-4 sm:grid-cols-2">
+            <FormField label="বই বা ফাইলের নাম" required className="sm:col-span-2" value={newResource.title} onChange={(v) => setNewResource({ ...newResource, title: v })} placeholder="তাজবীদ চার্ট ২০২৬" />
+            <FormField label="ফাইলের লিংক" type="url" required className="sm:col-span-2" value={newResource.fileUrl} onChange={(v) => setNewResource({ ...newResource, fileUrl: v })} placeholder="https://drive.google.com/…" />
+            <FormField
+              label="বিষয়"
+              value={newResource.category}
+              onChange={(v) => setNewResource({ ...newResource, category: v })}
+              options={["কুরআন শিক্ষা ও তাজবীদ", "টিচিং পেডাগজি", "লেসন প্ল্যান", "ডিজিটাল স্কিলস", "লার্নার সাইকোলজি", "সার্টিফিকেশন ও পরীক্ষা"].map((c) => [c, c])}
+            />
+            <FormField
+              label="ফাইলের ধরন"
+              value={newResource.format}
+              onChange={(v) => setNewResource({ ...newResource, format: v })}
+              options={[["PDF", "PDF"], ["DOCX", "Word (DOCX)"], ["SLIDES", "PowerPoint স্লাইড"], ["VIDEO", "ভিডিও"], ["DRIVE", "Google Drive ফোল্ডার"], ["ZIP", "ZIP"]]}
+            />
+            <FormField label="ফাইলের সাইজ" value={newResource.size} onChange={(v) => setNewResource({ ...newResource, size: v })} placeholder="4.2 MB" />
+            <FormField
+              label="ট্রেইনিরা কী করতে পারবেন"
+              value={newResource.isDownloadable ? "yes" : "no"}
+              onChange={(v) => setNewResource({ ...newResource, isDownloadable: v === "yes" })}
+              options={[["yes", "দেখা ও ডাউনলোড"], ["no", "শুধু দেখা"]]}
+            />
+            <FormField label="ফাইলে কী আছে" rows={2} className="sm:col-span-2" value={newResource.desc} onChange={(v) => setNewResource({ ...newResource, desc: v })} />
+          </form>
+        </Modal>
       )}
 
-      {/* CREATE NEW COURSE MODAL */}
+      {/* New course */}
       {showAddModal && (
-        <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4 overflow-y-auto">
-          <div
-            className={`rounded-3xl p-6 sm:p-8 max-w-xl w-full shadow-2xl space-y-5 my-8 border ${
-              isLight ? "bg-white border-slate-200" : "bg-slate-900 border-slate-800"
-            }`}
-          >
-            <div className="flex items-center justify-between border-b pb-4 border-slate-200 dark:border-slate-800">
-              <div className="flex items-center gap-2">
-                <BookOpen className="w-5 h-5 text-amber-500" />
-                <h2 className={`text-lg font-black ${isLight ? "text-slate-900" : "text-white"}`}>
-                  নতুন কোর্স / ব্যাচ তৈরি করুন
-                </h2>
-              </div>
-              <button
-                onClick={() => setShowAddModal(false)}
-                className="p-1 rounded-lg text-slate-400 hover:text-white"
-              >
-                <X className="w-5 h-5" />
-              </button>
-            </div>
-
-            <form onSubmit={handleCreateCourse} className="space-y-4 text-xs">
-              <div>
-                <label className="font-bold block mb-1">কোর্সের নাম *</label>
-                <input
-                  type="text"
-                  value={newCourse.name}
-                  onChange={(e) => setNewCourse({ ...newCourse, name: e.target.value })}
-                  placeholder="যেমন: Training of Trainers (TOT) - Batch 015"
-                  className="w-full font-bold px-3 py-2.5 rounded-xl border"
-                  required
-                />
-              </div>
-
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="font-bold block mb-1">কোর্স আইডি (ID)</label>
-                  <input
-                    type="text"
-                    value={newCourse.courseId}
-                    onChange={(e) => setNewCourse({ ...newCourse, courseId: e.target.value })}
-                    placeholder="TOT-BATCH-015"
-                    className="w-full font-mono font-bold px-3 py-2 rounded-xl border"
-                  />
-                </div>
-
-                <div>
-                  <label className="font-bold block mb-1">ট্যাগ / লেবেল</label>
-                  <input
-                    type="text"
-                    value={newCourse.tag}
-                    onChange={(e) => setNewCourse({ ...newCourse, tag: e.target.value })}
-                    placeholder="পুরুষ ব্যাচ / স্পেশাল ব্যাচ"
-                    className="w-full px-3 py-2 rounded-xl border"
-                  />
-                </div>
-              </div>
-
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="font-bold block mb-1">অফার ফি (BDT) *</label>
-                  <input
-                    type="number"
-                    value={newCourse.fee}
-                    onChange={(e) =>
-                      setNewCourse({ ...newCourse, fee: Number(e.target.value) })
-                    }
-                    className="w-full font-mono font-bold px-3 py-2 rounded-xl border"
-                    required
-                  />
-                </div>
-
-                <div>
-                  <label className="font-bold block mb-1">রেগুলার ফি (BDT)</label>
-                  <input
-                    type="number"
-                    value={newCourse.regularFee}
-                    onChange={(e) =>
-                      setNewCourse({ ...newCourse, regularFee: Number(e.target.value) })
-                    }
-                    className="w-full font-mono px-3 py-2 rounded-xl border"
-                  />
-                </div>
-              </div>
-
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="font-bold block mb-1">ট্র্যাক (অডিয়েন্স)</label>
-                  <select
-                    value={newCourse.track}
-                    onChange={(e) => setNewCourse({ ...newCourse, track: e.target.value })}
-                    className="w-full px-3 py-2 rounded-xl border"
-                  >
-                    <option value="men">পুরুষদের কোর্স (Men)</option>
-                    <option value="women">নারীদের কোর্স (Women)</option>
-                    <option value="general">সাধারণ কোর্স (General)</option>
-                  </select>
-                </div>
-
-                <div>
-                  <label className="font-bold block mb-1">সর্বোচ্চ আসন সংখ্যা</label>
-                  <input
-                    type="number"
-                    value={newCourse.maxSeats}
-                    onChange={(e) =>
-                      setNewCourse({ ...newCourse, maxSeats: Number(e.target.value) })
-                    }
-                    className="w-full font-mono px-3 py-2 rounded-xl border"
-                  />
-                </div>
-              </div>
-
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="font-bold block mb-1">ওরিয়েন্টেশন তারিখ</label>
-                  <input
-                    type="text"
-                    value={newCourse.orientationDate}
-                    onChange={(e) =>
-                      setNewCourse({ ...newCourse, orientationDate: e.target.value })
-                    }
-                    placeholder="২০ সেপ্টেম্বর ২০২৬"
-                    className="w-full px-3 py-2 rounded-xl border"
-                  />
-                </div>
-
-                <div>
-                  <label className="font-bold block mb-1">ওরিয়েন্টেশন সময়</label>
-                  <input
-                    type="text"
-                    value={newCourse.orientationTime}
-                    onChange={(e) =>
-                      setNewCourse({ ...newCourse, orientationTime: e.target.value })
-                    }
-                    placeholder="রাত ৮:০০ টা"
-                    className="w-full px-3 py-2 rounded-xl border"
-                  />
-                </div>
-              </div>
-
-              <div>
-                <label className="font-bold block mb-1">ক্লাস রুটিন</label>
-                <input
-                  type="text"
-                  value={newCourse.routine}
-                  onChange={(e) => setNewCourse({ ...newCourse, routine: e.target.value })}
-                  placeholder="রবিবার, মঙ্গলবার ও বৃহস্পতিবার (রাত ৮:০০)"
-                  className="w-full px-3 py-2 rounded-xl border"
-                />
-              </div>
-
-              <div>
-                <label className="font-bold block mb-1">ইন্সট্রাক্টরের নাম</label>
-                <input
-                  type="text"
-                  value={newCourse.instructor}
-                  onChange={(e) => setNewCourse({ ...newCourse, instructor: e.target.value })}
-                  placeholder="উস্তাদ আব্দুল্লাহ আল-মাহমুদ"
-                  className="w-full px-3 py-2 rounded-xl border"
-                />
-              </div>
-
-              <div>
-                <label className="font-bold block mb-1">Google Meet / লাইভ লিংক</label>
-                <input
-                  type="url"
-                  value={newCourse.meetLink}
-                  onChange={(e) =>
-                    setNewCourse({ ...newCourse, meetLink: e.target.value })
-                  }
-                  placeholder="https://meet.google.com/..."
-                  className="w-full font-mono text-[11px] px-3 py-2 rounded-xl border"
-                />
-              </div>
-
-              <div>
-                <label className="font-bold block mb-1">WhatsApp গ্রুপ লিংক</label>
-                <input
-                  type="url"
-                  value={newCourse.whatsappLink}
-                  onChange={(e) =>
-                    setNewCourse({ ...newCourse, whatsappLink: e.target.value })
-                  }
-                  placeholder="https://chat.whatsapp.com/..."
-                  className="w-full font-mono text-[11px] px-3 py-2 rounded-xl border"
-                />
-              </div>
-
-              <div>
-                <label className="font-bold block mb-1">শুরুর অবস্থা</label>
-                <select
-                  value={newCourse.publishState}
-                  onChange={(e) => setNewCourse({ ...newCourse, publishState: e.target.value })}
-                  className="w-full px-3 py-2 rounded-xl border font-bold"
-                >
-                  <option value="draft">ড্রাফট — এখনই ওয়েবসাইটে দেখাবে না (প্রস্তাবিত)</option>
-                  <option value="published">প্রকাশিত — এখনই ওয়েবসাইটে দেখাবে ও ভর্তি নেবে</option>
-                </select>
-                <p className={`text-[11px] mt-1 leading-relaxed ${isLight ? "text-slate-500" : "text-slate-400"}`}>
-                  ড্রাফটে কারিকুলাম, ফি ও ক্লাস লিংক ঠিক করে নিয়ে পরে কার্ড থেকে “প্রকাশ করুন”।
-                </p>
-              </div>
-
-              <div className="pt-4 flex items-center justify-end gap-3 border-t border-slate-200 dark:border-slate-800">
-                <button
-                  type="button"
-                  onClick={() => setShowAddModal(false)}
-                  className="px-4 py-2 rounded-xl border font-bold"
-                >
-                  বাতিল
-                </button>
-                <button
-                  type="submit"
-                  disabled={saving}
-                  className="px-5 py-2.5 rounded-xl bg-gradient-to-r from-amber-500 to-amber-600 hover:from-amber-600 hover:to-amber-700 text-slate-950 font-black flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
-                >
-                  {saving ? "তৈরি হচ্ছে..." : newCourse.publishState === "published" ? "✓ তৈরি করে প্রকাশ করুন" : "✓ ড্রাফট তৈরি করুন"}
-                </button>
-              </div>
-            </form>
-          </div>
-        </div>
+        <Modal
+          title="নতুন কোর্স"
+          sub="ড্রাফট রেখে কারিকুলাম, ফি ও লিংক ঠিক করুন, তারপর প্রকাশ করুন।"
+          width="max-w-2xl"
+          onClose={() => setShowAddModal(false)}
+          footer={
+            <>
+              <Btn onClick={() => setShowAddModal(false)}>বাতিল</Btn>
+              <Btn v="p" type="submit" form="course-form" disabled={saving}>
+                {saving ? "তৈরি হচ্ছে…" : newCourse.publishState === "published" ? "তৈরি করে প্রকাশ করুন" : "ড্রাফট তৈরি করুন"}
+              </Btn>
+            </>
+          }
+        >
+          <form id="course-form" onSubmit={handleCreateCourse} className="grid gap-4 sm:grid-cols-6">
+            {[
+              { f: "name", label: "কোর্সের নাম", required: true, span: "sm:col-span-6", placeholder: "Training of Trainers (TOT) - Batch 015" },
+              { f: "courseId", label: "কোর্স আইডি", span: "sm:col-span-2", placeholder: "TOT-BATCH-015" },
+              { f: "track", label: "ব্যাচ", span: "sm:col-span-2", options: [["men", "পুরুষ"], ["women", "নারী"], ["general", "সাধারণ"]] },
+              { f: "tag", label: "ট্যাগ", span: "sm:col-span-2", placeholder: "পুরুষ ব্যাচ" },
+              { f: "fee", label: "কোর্স ফি (টাকা)", type: "number", required: true, span: "sm:col-span-2" },
+              { f: "regularFee", label: "আগের ফি (কাটা দাম)", type: "number", span: "sm:col-span-2" },
+              { f: "maxSeats", label: "মোট আসন", type: "number", span: "sm:col-span-2" },
+              { f: "orientationDate", label: "ওরিয়েন্টেশনের তারিখ", span: "sm:col-span-3", placeholder: "২০ সেপ্টেম্বর ২০২৬" },
+              { f: "orientationTime", label: "সময়", span: "sm:col-span-3", placeholder: "রাত ৮:০০ টা" },
+              { f: "routine", label: "ক্লাস রুটিন", span: "sm:col-span-6", placeholder: "রবিবার, মঙ্গলবার ও বৃহস্পতিবার (রাত ৮:০০)" },
+              { f: "instructor", label: "প্রধান ট্রেইনার", span: "sm:col-span-6" },
+              { f: "meetLink", label: "মিট লিংক", type: "url", span: "sm:col-span-6", placeholder: "https://meet.google.com/…" },
+              { f: "whatsappLink", label: "WhatsApp গ্রুপ লিংক", type: "url", span: "sm:col-span-6", placeholder: "https://chat.whatsapp.com/…" },
+              { f: "publishState", label: "শুরুর অবস্থা", span: "sm:col-span-6", options: [["draft", "ড্রাফট: ওয়েবসাইটে এখন দেখাবে না"], ["published", "প্রকাশিত: এখনই দেখাবে ও ভর্তি নেবে"]] },
+            ].map(({ f, span, ...field }) => (
+              <FormField key={f} {...field} className={span} value={newCourse[f]} onChange={(v) => setNewCourse({ ...newCourse, [f]: field.type === "number" ? Number(v) : v })} />
+            ))}
+          </form>
+        </Modal>
       )}
 
-      {/* DUPLICATE COURSE MODAL */}
+      {/* Duplicate */}
       {dupSource && (
-        <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4 overflow-y-auto">
-          <div
-            role="dialog"
-            aria-modal="true"
-            aria-label="কোর্স ডুপ্লিকেট করুন"
-            className={`rounded-3xl p-6 sm:p-8 max-w-lg w-full shadow-2xl space-y-5 my-8 border ${
-              isLight ? "bg-white border-slate-200" : "bg-slate-900 border-slate-800"
-            }`}
-          >
-            <div className={`flex items-center justify-between border-b pb-4 ${isLight ? "border-slate-200" : "border-slate-800"}`}>
-              <div className="flex items-center gap-2">
-                <Copy className="w-5 h-5 text-amber-500" />
-                <h2 className={`text-lg font-black ${isLight ? "text-slate-900" : "text-white"}`}>কোর্স ডুপ্লিকেট করুন</h2>
-              </div>
-              <button
-                type="button"
-                onClick={() => setDupSource(null)}
-                className={`p-1 rounded-lg ${isLight ? "text-slate-500 hover:bg-slate-100" : "text-slate-400 hover:text-white"}`}
-                aria-label="বন্ধ করুন"
-              >
-                <X className="w-5 h-5" />
-              </button>
-            </div>
-
-            <p className={`text-xs leading-relaxed ${isLight ? "text-slate-600" : "text-slate-400"}`}>
-              <strong className={isLight ? "text-slate-900" : "text-white"}>{dupSource.name}</strong>{" "}
-              <span className="font-mono">({dupSource.courseId})</span> থেকে একটি নতুন কোর্স তৈরি হবে — নতুন ব্যাচের জন্য আবার সব লিখতে হবে না।
-            </p>
-
-            <form onSubmit={handleDuplicate} className="space-y-4 text-xs">
+        <Modal
+          title="কোর্স ডুপ্লিকেট করুন"
+          sub={`${dupSource.name} (${dupSource.courseId}) থেকে নতুন ব্যাচ`}
+          onClose={() => setDupSource(null)}
+          footer={
+            <>
+              <Btn onClick={() => setDupSource(null)}>বাতিল</Btn>
+              <Btn v="p" type="submit" form="dup-form" disabled={saving || !dupForm.name.trim()}>
+                {saving ? "কপি হচ্ছে…" : "ড্রাফট কপি তৈরি করুন"}
+              </Btn>
+            </>
+          }
+        >
+          <form id="dup-form" onSubmit={handleDuplicate} className="space-y-4">
+            <FormField label="নতুন কোর্সের নাম" required value={dupForm.name} onChange={(v) => setDupForm({ ...dupForm, name: v })} />
+            <FormField label="নতুন কোর্স আইডি" value={dupForm.newCourseId} onChange={(v) => setDupForm({ ...dupForm, newCourseId: v })} placeholder={`${dupSource.courseId}-COPY`} hint="খালি রাখলে নিজে থেকে বসবে।" />
+            <dl className="space-y-3 rounded-xl bg-sunk p-4 text-sm">
               <div>
-                <label className="font-bold block mb-1">নতুন কোর্সের নাম *</label>
-                <input
-                  type="text"
-                  required
-                  value={dupForm.name}
-                  onChange={(e) => setDupForm({ ...dupForm, name: e.target.value })}
-                  className="w-full font-bold px-3 py-2.5 rounded-xl border"
-                />
+                <dt className="font-semibold">যা কপি হবে</dt>
+                <dd className="text-ink-2">
+                  বিবরণ, ফি, রুটিন, {bn(dupSource.curriculum?.length || 0)}টি ক্লাস ও {bn(dupSource.resources?.length || 0)}টি স্টাডি ফাইল
+                </dd>
               </div>
               <div>
-                <label className="font-bold block mb-1">নতুন কোর্স আইডি (ঐচ্ছিক)</label>
-                <input
-                  type="text"
-                  value={dupForm.newCourseId}
-                  onChange={(e) => setDupForm({ ...dupForm, newCourseId: e.target.value })}
-                  placeholder={`খালি রাখলে স্বয়ংক্রিয়: ${dupSource.courseId}-COPY`}
-                  className="w-full font-mono font-bold px-3 py-2 rounded-xl border"
-                />
+                <dt className="font-semibold">যা কপি হবে না</dt>
+                <dd className="text-ink-2">ভর্তি হওয়া ট্রেইনি, মিট ও WhatsApp লিংক, ক্লাসের রেকর্ডিং</dd>
               </div>
-
-              <div className={`rounded-2xl border p-3.5 space-y-2 leading-relaxed ${isLight ? "bg-slate-50 border-slate-200 text-slate-700" : "bg-slate-950/60 border-slate-800 text-slate-300"}`}>
-                <p className="flex items-start gap-2">
-                  <Info className="w-3.5 h-3.5 text-amber-500 mt-0.5 shrink-0" />
-                  <span>
-                    <strong>কপি হবে:</strong> বিবরণ, ফি, রুটিন ও ওরিয়েন্টেশন, কারিকুলাম ({dupSource.curriculum?.length || 0} সেশন, লেসনসহ) এবং
-                    স্টাডি ফাইল ({dupSource.resources?.length || 0}টি)।
-                  </span>
-                </p>
-                <p className="pl-[22px]">
-                  <strong>কপি হবে না:</strong> ভর্তি হওয়া ট্রেইনি ও আসন সংখ্যা (০ থেকে শুরু), Google Meet ও WhatsApp লিংক — নতুন ব্যাচের জন্য আলাদা যুক্ত করুন।
-                </p>
-                <p className="pl-[22px]">
-                  নতুন কোর্স <strong>ড্রাফট</strong> ও <strong>Upcoming</strong> অবস্থায় তৈরি হবে; তারিখ ঠিক করে “প্রকাশ করুন”।
-                </p>
-              </div>
-
-              <div className={`pt-4 flex items-center justify-end gap-3 border-t ${isLight ? "border-slate-200" : "border-slate-800"}`}>
-                <button type="button" onClick={() => setDupSource(null)} className="px-4 py-2 rounded-xl border font-bold">
-                  বাতিল
-                </button>
-                <button
-                  type="submit"
-                  disabled={saving || !dupForm.name.trim()}
-                  className="px-5 py-2.5 rounded-xl bg-gradient-to-r from-amber-500 to-amber-600 hover:from-amber-600 hover:to-amber-700 text-slate-950 font-black flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
-                >
-                  <Copy className="w-4 h-4" /> {saving ? "কপি হচ্ছে..." : "ড্রাফট কপি তৈরি করুন"}
-                </button>
-              </div>
-            </form>
-          </div>
-        </div>
+            </dl>
+          </form>
+        </Modal>
       )}
     </div>
   );

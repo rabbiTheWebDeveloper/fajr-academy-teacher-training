@@ -1,111 +1,110 @@
 'use client';
 
-import React, { useCallback, useRef, useState } from "react";
-import Link from "next/link";
-import { Award, BookOpen, Check, Copy, Loader2, RefreshCw, Search, Sparkles, Trash2, UserCheck, Users } from "lucide-react";
+import { useCallback, useState } from "react";
+import { useRouter } from "next/navigation";
+import { Check, CheckCircle2, Copy, Loader2, Megaphone, Send, Trash2, Video } from "lucide-react";
+import PageHeader from "@/components/panel/PageHeader";
+import FormField from "@/components/panel/FormField";
+import Horizon from "@/components/kit/Horizon";
+import WhatsAppIcon from "@/components/kit/WhatsAppIcon";
+import { Btn, Empty, Note, Who, bn } from "@/components/kit";
+import { TRAINEE_PAYMENT_CHIP, batchName, batchShort } from "@/lib/batch";
+import { ago, clockRange, courseHorizon, longDate, relDay } from "@/lib/horizon";
 import QuickEvalModal from "../_shared/QuickEvalModal";
 import ErrorBanner from "../_shared/ErrorBanner";
 import { FlashMessage, useFlash } from "../_shared/Flash";
-import { apiFetch, isAbort } from "../_shared/api";
-import {
-  BATCHES,
-  NOT_SET,
-  bn,
-  courseTrainers,
-  formatDate,
-  paymentMeta,
-  roleLabel,
-  statusMeta,
-  trackLabel,
-} from "../_shared/utils";
+import { Toast, useConfirm, useToast } from "../_shared/feedback";
+import { apiFetch } from "../_shared/api";
 
-const noticeMatchesBatch = (notice, batch) => {
-  if (!notice.track || notice.track === "all") return true;
-  return batch === "TOT-MEN" ? notice.track === "TOT-MEN" : /WOMEN/i.test(notice.track);
-};
+const BATCH_KEYS = ["TOT-MEN", "TOT-WOMEN-014"];
+const isWomen = (track) => /WOMEN/i.test(track || "");
+const inBatch = (track, batch) => (batch === "TOT-MEN" ? track === "TOT-MEN" : isWomen(track));
+const noticeInBatch = (n, batch) => !n.track || n.track === "all" || inBatch(n.track, batch);
+const SHOW_WAITING = 5;
+const SHOW_NOTICES = 3;
 
-const num = (v) => (v === null || v === undefined ? "—" : bn(v));
+/** The sky with the class to teach next and the buttons that start it. */
+function ClassHorizon({ batch, onBatch, course, count, now, onCopy, copied }) {
+  const { stops, progress, next } = courseHorizon(course, now);
+  const at = next?.when?.at;
+  const live = next?.state === "live";
+  const day = !next ? "" : live ? "এখন চলছে" : at ? [relDay(at, now), clockRange(next.when)].filter(Boolean).join(" ") : next.dateText || "তারিখ ঠিক হয়নি";
+  const whatsapp = course?.whatsappLink;
 
-// Icon tile tints: translucent, so they read on both the white (light) and violet-black (dark) cards.
-const TILE_TONE = {
-  violet: "bg-violet-500/15 text-violet-500",
-  sky: "bg-sky-500/15 text-sky-500",
-  amber: "bg-amber-500/15 text-amber-500",
-  emerald: "bg-emerald-500/15 text-emerald-500",
-};
-
-function StatCard({ label, value, unit, note, icon: Icon, tone = "violet" }) {
   return (
-    <div className="rounded-2xl border border-slate-800 bg-slate-900 p-4 sm:p-5">
-      <div className="flex items-start justify-between gap-3">
-        <p className="text-xs font-semibold text-slate-400">{label}</p>
-        <span className={`flex size-9 shrink-0 items-center justify-center rounded-xl ${TILE_TONE[tone]}`}>
-          <Icon className="size-4" />
-        </span>
+    <Horizon stops={stops} progress={progress} className="mb-5 min-h-[372px] sm:min-h-[304px]">
+      <div className="relative z-[1] max-w-[440px] p-5 sm:p-7 sm:pt-6">
+        <div className="k-seg" role="tablist" aria-label="ব্যাচ">
+          {BATCH_KEYS.map((key) => (
+            <button key={key} type="button" role="tab" aria-selected={key === batch} className={key === batch ? "on" : ""} onClick={() => onBatch(key)}>
+              {batchName(key)}
+            </button>
+          ))}
+        </div>
+        <h2 className="mt-4 text-[1.375rem] font-bold leading-[1.35] sm:mt-5 sm:text-[1.6875rem]">
+          {next ? next.module.title : course ? (stops.length ? "সব ক্লাস শেষ হয়েছে" : "এখনো কোনো ক্লাস ঠিক হয়নি") : "এই ব্যাচের কোর্স এখন চালু নেই"}
+        </h2>
+        <p className="mt-1.5 opacity-95">{[day, count != null && `${bn(count)} জন ট্রেইনি`].filter(Boolean).join(", ")}</p>
+        {course && (
+          <div className="mt-4 flex flex-wrap items-center gap-2.5 sm:mt-5">
+            {next?.meetLink ? (
+              <>
+                <Btn v="gold" icon={Video} href={next.meetLink} external>
+                  ক্লাস শুরু করুন
+                </Btn>
+                <Btn v="sky" icon={copied ? Check : Copy} onClick={() => onCopy(next.meetLink)}>
+                  {copied ? "কপি হয়েছে" : "লিংক কপি"}
+                </Btn>
+              </>
+            ) : (
+              next && (
+                <Btn v="gold" icon={Video} href="/instructor/live">
+                  মিট লিংক যোগ করুন
+                </Btn>
+              )
+            )}
+            {whatsapp && <Btn v="sky" size="ic" className="max-sm:hidden" icon={WhatsAppIcon} href={whatsapp} external aria-label="WhatsApp গ্রুপ খুলুন" title="WhatsApp গ্রুপ" />}
+          </div>
+        )}
       </div>
-      <p className="mt-2 text-2xl font-bold text-white">
-        {value} {unit && <span className="text-sm font-medium text-slate-400">{unit}</span>}
-      </p>
-      {note && <p className="mt-1 text-xs text-slate-500">{note}</p>}
-    </div>
+    </Horizon>
   );
 }
 
 export default function InstructorDashboardClient({
   instructor,
+  now,
   initialBatch = "TOT-MEN",
   initialStats = null,
   courses = [],
   initialNotices = [],
-  initialRoster = null,
-  rosterLimit = 10,
+  initialWaiting = null,
   loadError = null,
   noAccess = false,
 }) {
-  const [selectedBatch, setSelectedBatch] = useState(initialBatch);
+  const router = useRouter();
+  const [batch, setBatch] = useState(initialBatch);
   const [stats, setStats] = useState(initialStats);
-  const [copiedLink, setCopiedLink] = useState(false);
-  const linkFlash = useFlash();
+  const [waiting, setWaiting] = useState(initialWaiting || []);
+  const [copied, setCopied] = useState(false);
+  const [evalFor, setEvalFor] = useState(null);
 
-  // Roster (server-side search + per-batch query)
-  const [searchQuery, setSearchQuery] = useState("");
-  const [roster, setRoster] = useState({
-    trainees: initialRoster?.trainees || [],
-    total: initialRoster?.total ?? 0,
-    loading: false,
-    error: initialRoster ? null : "ট্রেইনি তালিকা লোড করা যায়নি।",
-  });
-  const rosterCtrl = useRef(null);
-  const searchTimer = useRef(null);
-
-  // Notices
-  const [announcementTitle, setAnnouncementTitle] = useState("");
-  const [announcementText, setAnnouncementText] = useState("");
-  const [announcementTarget, setAnnouncementTarget] = useState("batch");
-  const [isBroadcasting, setIsBroadcasting] = useState(false);
-  const broadcastFlash = useFlash();
-  const noticeFlash = useFlash();
   const [notices, setNotices] = useState(initialNotices);
+  const [allNotices, setAllNotices] = useState(false);
+  const [title, setTitle] = useState("");
+  const [text, setText] = useState("");
+  const [target, setTarget] = useState("batch");
+  const [isBroadcasting, setIsBroadcasting] = useState(false);
   const [deletingId, setDeletingId] = useState(null);
+  const broadcastFlash = useFlash();
+  const { toast, showToast, hideToast } = useToast();
+  const { confirm, confirmDialog } = useConfirm();
 
-  // Quick evaluation modal
-  const [evalModalTrainee, setEvalModalTrainee] = useState(null);
-
-  const batch = BATCHES[selectedBatch] || BATCHES["TOT-MEN"];
-  const isMen = selectedBatch === "TOT-MEN";
-  const currentCourse =
-    courses.find((c) => c.courseId === selectedBatch) ||
-    courses.find((c) => c.track === (isMen ? "men" : "women")) ||
-    null;
-  const courseNumbers = currentCourse ? stats?.perCourse?.[currentCourse.courseId] : null;
-  const trainers = courseTrainers(currentCourse);
-  const meetLink = currentCourse?.meetLink || "";
-  const whatsappLink = currentCourse?.whatsappLink || "";
-  const orientation = currentCourse?.orientationDate
-    ? `${currentCourse.orientationDate}${currentCourse.orientationTime ? ` (${currentCourse.orientationTime})` : ""}`
-    : NOT_SET;
-  const batchName = currentCourse?.name || batch.label;
-  const batchCount = stats ? (isMen ? stats.menCount : stats.womenCount) : null;
+  const course = courses.find((c) => c.courseId === batch) || courses.find((c) => c.track === (batch === "TOT-MEN" ? "men" : "women")) || null;
+  const count = stats ? (batch === "TOT-MEN" ? stats.menCount : stats.womenCount) : null;
+  const batchWaiting = waiting.filter((t) => inBatch(t.track, batch));
+  const batchNotices = notices.filter((n) => noticeInBatch(n, batch));
+  const canDelete = (n) => instructor.isAdmin || (n.instructorEmail && n.instructorEmail === instructor.email);
 
   const refreshStats = useCallback(async () => {
     try {
@@ -116,79 +115,34 @@ export default function InstructorDashboardClient({
     }
   }, []);
 
-  const loadRoster = useCallback(
-    async (batchKey, search) => {
-      rosterCtrl.current?.abort();
-      const ctrl = new AbortController();
-      rosterCtrl.current = ctrl;
-      setRoster((r) => ({ ...r, loading: true, error: null }));
-      try {
-        const qs = new URLSearchParams({
-          track: (BATCHES[batchKey] || BATCHES["TOT-MEN"]).apiTrack,
-          page: "1",
-          limit: String(rosterLimit),
-        });
-        if (search.trim()) qs.set("search", search.trim());
-        const data = await apiFetch(`/api/instructor/trainees?${qs.toString()}`, { signal: ctrl.signal });
-        setRoster({ trainees: data.trainees || [], total: data.total ?? 0, loading: false, error: null });
-      } catch (err) {
-        if (isAbort(err)) return;
-        setRoster((r) => ({ ...r, loading: false, error: err.message }));
-      }
-    },
-    [rosterLimit]
-  );
-
-  const switchBatch = (key) => {
-    if (key === selectedBatch) return;
-    // A pending debounced search would otherwise reload the previous batch.
-    if (searchTimer.current) clearTimeout(searchTimer.current);
-    setSelectedBatch(key);
-    setCopiedLink(false);
-    loadRoster(key, searchQuery);
-  };
-
-  const handleSearchChange = (value) => {
-    setSearchQuery(value);
-    if (searchTimer.current) clearTimeout(searchTimer.current);
-    searchTimer.current = setTimeout(() => loadRoster(selectedBatch, value), 400);
-  };
-
-  const handleCopyLink = async () => {
-    if (!meetLink) return;
+  const handleCopyLink = async (link) => {
     try {
-      await navigator.clipboard.writeText(meetLink);
-      setCopiedLink(true);
-      setTimeout(() => setCopiedLink(false), 2000);
+      await navigator.clipboard.writeText(link);
+      setCopied(true);
+      setTimeout(() => setCopied(false), 2000);
     } catch {
-      linkFlash.show("error", `লিঙ্ক কপি করা যায়নি। নিজে কপি করুন: ${meetLink}`);
+      showToast(`লিংক কপি করা যায়নি। নিজে কপি করুন: ${link}`, "error");
     }
   };
 
   // Author is taken from the session on the server.
   const handleSendAnnouncement = async (e) => {
     e.preventDefault();
-    if (!announcementTitle.trim() || !announcementText.trim()) {
-      broadcastFlash.show("error", "শিরোনাম এবং বিস্তারিত বার্তা দুটোই লিখুন।");
+    if (!title.trim() || !text.trim()) {
+      broadcastFlash.show("error", "শিরোনাম ও বিস্তারিত দুটোই লিখুন।");
       return;
     }
-
     setIsBroadcasting(true);
     try {
       const data = await apiFetch("/api/instructor/announcements", {
         method: "POST",
-        body: {
-          title: announcementTitle.trim(),
-          content: announcementText.trim(),
-          track: announcementTarget === "all" ? "all" : selectedBatch,
-          priority: "normal",
-          isPinned: false,
-        },
+        body: { title: title.trim(), content: text.trim(), track: target === "all" ? "all" : batch, priority: "normal", isPinned: false },
       });
       if (data.announcement) setNotices((list) => [data.announcement, ...list]);
-      broadcastFlash.show("success", data.message || "নোটিশ পাঠানো হয়েছে।");
-      setAnnouncementTitle("");
-      setAnnouncementText("");
+      broadcastFlash.clear();
+      showToast(data.message || "নোটিশ পাঠানো হয়েছে।");
+      setTitle("");
+      setText("");
     } catch (err) {
       broadcastFlash.show("error", err.message || "নোটিশ পাঠানো যায়নি।");
     } finally {
@@ -196,17 +150,15 @@ export default function InstructorDashboardClient({
     }
   };
 
-  const handleDeleteNotice = async (noticeId) => {
-    if (!confirm("এই নোটিশটি মুছে ফেলতে চান?")) return;
-    setDeletingId(noticeId);
+  const handleDeleteNotice = async (notice) => {
+    if (!(await confirm(`"${notice.title}" নোটিশটি মুছে ফেলবেন?`, { tone: "danger", title: "নোটিশ মুছে ফেলবেন?" }))) return;
+    setDeletingId(notice._id);
     try {
-      const data = await apiFetch(`/api/instructor/announcements?id=${encodeURIComponent(noticeId)}`, {
-        method: "DELETE",
-      });
-      setNotices((list) => list.filter((n) => n._id !== noticeId));
-      noticeFlash.show("success", data.message || "নোটিশ মুছে ফেলা হয়েছে।");
+      const data = await apiFetch(`/api/instructor/announcements?id=${encodeURIComponent(notice._id)}`, { method: "DELETE" });
+      setNotices((list) => list.filter((n) => n._id !== notice._id));
+      showToast(data.message || "নোটিশ মুছে ফেলা হয়েছে।");
     } catch (err) {
-      noticeFlash.show("error", err.message || "নোটিশ মুছে ফেলা যায়নি।");
+      showToast(err.message || "নোটিশ মুছে ফেলা যায়নি।", "error");
     } finally {
       setDeletingId(null);
     }
@@ -214,326 +166,143 @@ export default function InstructorDashboardClient({
 
   const handleEvalSaved = (evaluation) => {
     if (!evaluation) return;
-    setRoster((r) => ({
-      ...r,
-      trainees: r.trainees.map((t) =>
-        t._id === evaluation.traineeId
-          ? {
-              ...t,
-              evaluation: {
-                totalScore: evaluation.totalScore,
-                grade: evaluation.grade,
-                qualificationStatus: evaluation.qualificationStatus,
-                scores: evaluation.scores,
-                evaluatedAt: evaluation.evaluatedAt,
-              },
-            }
-          : t
-      ),
-    }));
+    setWaiting((list) => list.filter((t) => t._id !== evaluation.traineeId));
     refreshStats();
+    router.refresh(); // menu badge
   };
 
-  const visibleNotices = notices.filter((n) => noticeMatchesBatch(n, selectedBatch));
-  const canDelete = (n) => instructor.isAdmin || (n.instructorEmail && n.instructorEmail === instructor.email);
-  const designation = instructor.designation || roleLabel(instructor.role);
-
   return (
-    <div className="space-y-6">
-      {noAccess && (
-        <div role="alert" className="rounded-lg border border-amber-500/30 bg-amber-500/10 p-3 text-sm text-amber-200">
-          এই পেজটি দেখার অনুমতি আপনার অ্যাকাউন্টে নেই। প্রয়োজনে অ্যাডমিনের সাথে যোগাযোগ করুন।
-        </div>
-      )}
+    <div>
+      {confirmDialog}
+      <PageHeader title="আজকের ক্লাস" sub={longDate(now)} />
 
+      {noAccess && (
+        <Note tone="a" role="alert" className="mb-5">
+          এই পেজটি দেখার অনুমতি আপনার অ্যাকাউন্টে নেই। প্রয়োজনে অ্যাডমিনের সাথে যোগাযোগ করুন।
+        </Note>
+      )}
       <ErrorBanner message={loadError} />
 
-      {/* Welcome card (gradient): greeting + batch switch */}
-      <section className="panel-hero rounded-3xl p-6 sm:p-8">
-        <div className="flex flex-col gap-5 sm:flex-row sm:items-end sm:justify-between">
-          <div className="space-y-2">
-            <span className="panel-glass inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-[11px] font-bold">
-              <Sparkles className="h-3.5 w-3.5" /> ইনস্ট্রাক্টর পোর্টাল
-            </span>
-            <h1 className="text-2xl font-black tracking-tight text-white sm:text-3xl">{instructor.fullName || instructor.email}</h1>
-            <p className="text-sm font-medium text-white/80">
-              {designation}
-              {instructor.track && <> · নিজস্ব ব্যাচ: {trackLabel(instructor.track)}</>}
-            </p>
-          </div>
+      <ClassHorizon
+        batch={batch}
+        onBatch={(key) => {
+          setBatch(key);
+          setCopied(false);
+        }}
+        course={course}
+        count={count}
+        now={now}
+        onCopy={handleCopyLink}
+        copied={copied}
+      />
 
-          <div className="panel-glass inline-flex self-start rounded-xl p-1 text-sm sm:self-auto">
-            {[
-              { key: "TOT-MEN", label: "MEN", count: stats?.menCount },
-              { key: "TOT-WOMEN-014", label: "WOMEN (014)", count: stats?.womenCount },
-            ].map((b) => {
-              const active = selectedBatch === b.key;
-              return (
-                <button
-                  key={b.key}
-                  type="button"
-                  onClick={() => switchBatch(b.key)}
-                  aria-pressed={active}
-                  className={`cursor-pointer rounded-lg px-3.5 py-1.5 font-bold transition-colors ${
-                    active ? "bg-white text-violet-700 shadow-sm" : "text-white/80 hover:text-white"
-                  }`}
-                >
-                  {b.label} <span className={`ml-1 text-xs ${active ? "text-violet-500" : "text-white/60"}`}>{num(b.count)}</span>
-                </button>
-              );
-            })}
-          </div>
-        </div>
-      </section>
-
-      {/* Stats */}
-      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-        <StatCard icon={Users} tone="violet" label="মোট ট্রেইনি" value={num(stats?.totalTrainees)} unit="জন" note={`${num(stats?.paidCount)} পেইড · ${num(stats?.pendingCount)} বকেয়া`} />
-        <StatCard icon={UserCheck} tone="sky" label={isMen ? "পুরুষ ব্যাচ" : "মহিলা ব্যাচ (014)"} value={num(batchCount)} unit="জন" note={`ওরিয়েন্টেশন: ${currentCourse?.orientationDate || NOT_SET}`} />
-        <StatCard icon={Award} tone="amber" label="মূল্যায়িত" value={num(stats?.totalEvaluated)} unit="জন" note={`${num(stats?.hiredCount)} জন নিয়োগ · গড় ${num(stats?.avgScore)}/১০০`} />
-        <StatCard
-          icon={BookOpen}
-          tone="emerald"
-          label="কারিকুলাম"
-          value={courseNumbers ? bn(courseNumbers.modules) : "—"}
-          unit="মডিউল"
-          note={courseNumbers ? `${bn(courseNumbers.lessons)} লেসন · ${bn(courseNumbers.resources)} রিসোর্স` : "তথ্য নেই"}
-        />
-      </div>
-
-      {/* Live class */}
-      <div className="rounded-2xl border border-slate-800 bg-slate-900 p-5 sm:p-6">
-        <div className="flex flex-col gap-5 lg:flex-row lg:items-center lg:justify-between">
-          <div className="space-y-1.5 text-sm">
-            <p className="text-xs font-medium uppercase tracking-wide text-violet-500">{batchName}</p>
-            <p className="text-slate-300">
-              শিডিউল: <span className="text-white">{currentCourse?.routine || NOT_SET}</span>
-            </p>
-            <p className="text-slate-300">
-              ওরিয়েন্টেশন: <span className="text-white">{orientation}</span>
-            </p>
-            <p className="text-slate-400">ট্রেইনার: {trainers.length > 0 ? trainers.join(", ") : NOT_SET}</p>
-            {!currentCourse && <p className="text-amber-300">এই ব্যাচের কোর্স তথ্য পাওয়া যায়নি।</p>}
-          </div>
-
-          <div className="panel-grid2 flex flex-wrap items-center gap-2">
-            {meetLink ? (
-              <a
-                href={meetLink}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="panel-cta rounded-xl px-5 py-2.5 text-sm text-center"
-              >
-                সেশন শুরু করুন
-              </a>
-            ) : (
-              <Link href="/instructor/live" className="rounded-lg border border-slate-700 px-4 py-2.5 text-sm text-center text-slate-300 hover:text-white">
-                মিট লিঙ্ক যুক্ত করুন
-              </Link>
-            )}
-
-            <button
-              type="button"
-              onClick={handleCopyLink}
-              disabled={!meetLink}
-              className="flex items-center gap-1.5 rounded-lg border border-slate-700 px-4 py-2.5 text-sm text-slate-300 hover:text-white disabled:cursor-not-allowed disabled:opacity-50"
-            >
-              {copiedLink ? <Check className="h-4 w-4 text-emerald-400" /> : <Copy className="h-4 w-4" />}
-              {copiedLink ? "কপি হয়েছে" : "মিট লিঙ্ক কপি"}
-            </button>
-
-            {whatsappLink ? (
-              <a
-                href={whatsappLink}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="rounded-lg border border-slate-700 px-4 py-2.5 text-sm text-center text-slate-300 hover:text-white"
-              >
-                WhatsApp গ্রুপ
-              </a>
-            ) : (
-              <span className="rounded-lg border border-slate-800 px-4 py-2.5 text-sm text-center text-slate-600">WhatsApp: {NOT_SET}</span>
-            )}
-          </div>
-        </div>
-        <FlashMessage flash={linkFlash.flash} onClose={linkFlash.clear} />
-      </div>
-
-      <div className="grid grid-cols-1 gap-6 lg:grid-cols-3">
-        {/* Notices */}
-        <section className="space-y-4 rounded-2xl border border-slate-800 bg-slate-900 p-5 lg:col-span-1">
-          <h2 className="text-sm font-semibold text-white">নোটিশ পাঠান</h2>
-
-          <form onSubmit={handleSendAnnouncement} className="space-y-3">
-            <input
-              type="text"
-              value={announcementTitle}
-              onChange={(e) => setAnnouncementTitle(e.target.value)}
-              placeholder="শিরোনাম"
-              required
-              maxLength={200}
-              className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white placeholder-slate-500 focus:border-violet-500 focus:outline-none"
-            />
-            <textarea
-              rows={3}
-              value={announcementText}
-              onChange={(e) => setAnnouncementText(e.target.value)}
-              placeholder="বিস্তারিত"
-              required
-              maxLength={5000}
-              className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white placeholder-slate-500 focus:border-violet-500 focus:outline-none"
-            />
-            <div className="flex items-center justify-between gap-2">
-              <select
-                value={announcementTarget}
-                onChange={(e) => setAnnouncementTarget(e.target.value)}
-                className="rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-2 text-sm text-slate-300 focus:outline-none"
-                aria-label="কোন ব্যাচে পাঠাবেন"
-              >
-                <option value="batch">শুধু {batch.short}</option>
-                <option value="all">সকল ব্যাচ</option>
-              </select>
-              <button
-                type="submit"
-                disabled={isBroadcasting}
-                className="cursor-pointer rounded-xl bg-gradient-to-r from-violet-500 to-violet-600 px-4 py-2 text-sm font-semibold text-white shadow-md shadow-violet-500/25 hover:from-violet-600 hover:to-violet-700 disabled:opacity-50"
-              >
-                {isBroadcasting ? "পাঠানো হচ্ছে..." : "পাঠান"}
-              </button>
-            </div>
-            <FlashMessage flash={broadcastFlash.flash} onClose={broadcastFlash.clear} />
-          </form>
-
-          <div className="space-y-2 border-t border-slate-800 pt-4">
-            <p className="text-xs text-slate-500">সাম্প্রতিক নোটিশ ({bn(visibleNotices.length)})</p>
-            <FlashMessage flash={noticeFlash.flash} onClose={noticeFlash.clear} />
-
-            <div className="max-h-72 space-y-2 overflow-y-auto">
-              {visibleNotices.length === 0 ? (
-                <p className="py-2 text-xs text-slate-500">কোনো নোটিশ নেই।</p>
-              ) : (
-                visibleNotices.map((n) => (
-                  <div key={n._id} className="group rounded-lg border border-slate-800 bg-slate-950 p-3">
-                    <div className="flex items-start justify-between gap-2">
-                      <p className="truncate text-sm font-medium text-white">{n.title}</p>
-                      {canDelete(n) && (
-                        <button
-                          type="button"
-                          onClick={() => handleDeleteNotice(n._id)}
-                          disabled={deletingId === n._id}
-                          className="shrink-0 p-0.5 text-slate-600 hover:text-rose-400 disabled:opacity-50"
-                          aria-label="নোটিশ মুছে ফেলুন"
-                          title="মুছে ফেলুন"
-                        >
-                          {deletingId === n._id ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Trash2 className="h-3.5 w-3.5" />}
-                        </button>
-                      )}
-                    </div>
-                    <p className="mt-1 line-clamp-2 text-xs text-slate-400">{n.content}</p>
-                    <p className="mt-2 text-[11px] text-slate-500">
-                      {formatDate(n.createdAt)}
-                      {n.instructorName ? ` · ${n.instructorName}` : ""}
-                      {" · "}
-                      {n.track === "all" ? "সকল ব্যাচ" : n.track}
-                    </p>
-                  </div>
-                ))
-              )}
-            </div>
-          </div>
-        </section>
-
-        {/* Trainees */}
-        <section className="rounded-2xl border border-slate-800 bg-slate-900 p-5 lg:col-span-2">
-          <div className="flex flex-col gap-3 border-b border-slate-800 pb-4 sm:flex-row sm:items-center sm:justify-between">
+      <div className="grid grid-cols-1 items-start gap-5 xl:grid-cols-[minmax(0,1fr)_440px]">
+        <section className="k-card px-5 pb-1 pt-5 sm:px-6">
+          <div className="flex items-start justify-between gap-3 pb-3">
             <div>
-              <h2 className="text-sm font-semibold text-white">
-                {batch.label} <span className="font-normal text-slate-400">· {bn(roster.total)} জন</span>
-              </h2>
-              <p className="mt-0.5 text-xs text-slate-500">সর্বশেষ {bn(Math.min(roster.trainees.length, rosterLimit))} জন</p>
-            </div>
-
-            <div className="flex items-center gap-2">
-              <div className="relative sm:w-56">
-                <input
-                  type="search"
-                  value={searchQuery}
-                  onChange={(e) => handleSearchChange(e.target.value)}
-                  placeholder="নাম, ফোন বা ইমেইল"
-                  className="w-full rounded-lg border border-slate-700 bg-slate-950 py-2 pl-8 pr-3 text-sm text-white placeholder-slate-500 focus:border-violet-500 focus:outline-none"
-                />
-                {roster.loading ? (
-                  <Loader2 className="absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 animate-spin text-slate-400" />
-                ) : (
-                  <Search className="absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-500" />
-                )}
-              </div>
-              <Link href="/instructor/trainees" className="whitespace-nowrap rounded-lg border border-slate-700 px-3 py-2 text-sm text-slate-300 hover:text-white">
-                সকল ট্রেইনি
-              </Link>
-            </div>
-          </div>
-
-          {roster.error && (
-            <div className="mt-4 flex items-center justify-between gap-3 rounded-lg border border-rose-500/30 bg-rose-500/10 p-3 text-sm text-rose-300">
-              <span>{roster.error}</span>
-              <button type="button" onClick={() => loadRoster(selectedBatch, searchQuery)} className="flex items-center gap-1 font-medium hover:text-white">
-                <RefreshCw className="h-3.5 w-3.5" /> আবার চেষ্টা
-              </button>
-            </div>
-          )}
-
-          <div className={`mt-1 divide-y divide-slate-800 ${roster.loading ? "opacity-60" : ""}`}>
-            {roster.trainees.length === 0 ? (
-              <p className="py-10 text-center text-sm text-slate-500">
-                {roster.loading ? "লোড হচ্ছে..." : "কোনো ট্রেইনি পাওয়া যায়নি।"}
+              <h2 className="k-h2">নম্বর দেওয়া বাকি</h2>
+              <p className="k-sub">
+                {batchName(batch)}, {bn(batchWaiting.length)} জন
               </p>
-            ) : (
-              roster.trainees.map((t) => {
-                const pay = paymentMeta(t.paymentStatus);
-                const st = t.evaluation ? statusMeta(t.evaluation.qualificationStatus) : null;
-                return (
-                  <div key={t._id} className="flex items-center justify-between gap-4 py-3">
-                    <div className="min-w-0">
-                      <div className="flex items-center gap-2">
-                        <p className="truncate text-sm font-medium text-white">{t.fullName}</p>
-                        <span className="shrink-0 text-[11px] text-slate-500">{pay.label}</span>
-                      </div>
-                      <p className="mt-0.5 truncate text-xs text-slate-500">{[t.phone, t.email].filter(Boolean).join(" · ")}</p>
-                    </div>
-
-                    <div className="flex shrink-0 items-center gap-3">
-                      {t.evaluation ? (
-                        <span className="hidden text-xs text-slate-400 sm:inline" title={st.label}>
-                          {t.evaluation.grade} · {bn(t.evaluation.totalScore)}/১০০
-                        </span>
-                      ) : (
-                        <span className="hidden text-xs text-slate-600 sm:inline">মূল্যায়ন বাকি</span>
-                      )}
-                      <button
-                        type="button"
-                        onClick={() => setEvalModalTrainee(t)}
-                        className="rounded-md border border-slate-700 px-3 py-1 text-xs font-medium text-slate-200 hover:border-violet-500 hover:text-white"
-                      >
-                        গ্রেডিং
-                      </button>
-                    </div>
-                  </div>
-                );
-              })
-            )}
+            </div>
+            <Btn v="q" size="sm" href="/instructor/trainees">
+              সব ট্রেইনি
+            </Btn>
           </div>
+          {batchWaiting.length === 0 ? (
+            <Empty icon={CheckCircle2} title={initialWaiting ? "সবার নম্বর দেওয়া হয়ে গেছে" : "তালিকা লোড হয়নি"} className="border-t border-line-2 !py-9">
+              {initialWaiting ? "নতুন ট্রেইনি ভর্তি হলে এখানে দেখাবে।" : "পেজটি আবার লোড করুন।"}
+            </Empty>
+          ) : (
+            <ul>
+              {batchWaiting.slice(0, SHOW_WAITING).map((t, i) => (
+                <li key={t._id} className="flex items-center justify-between gap-4 border-t border-line-2 py-3">
+                  <Who name={t.fullName} src={t.avatar} size={40} sub={`পেমেন্ট ${(TRAINEE_PAYMENT_CHIP[t.paymentStatus] || ["অজানা"])[0]}`} />
+                  <Btn v={i === 0 ? "p" : undefined} size="sm" onClick={() => setEvalFor(t)}>
+                    নম্বর দিন
+                  </Btn>
+                </li>
+              ))}
+              {batchWaiting.length > SHOW_WAITING && (
+                <li className="border-t border-line-2 py-2">
+                  <Btn v="q" size="sm" href="/instructor/evaluations">
+                    আরও {bn(batchWaiting.length - SHOW_WAITING)} জন দেখুন
+                  </Btn>
+                </li>
+              )}
+            </ul>
+          )}
+          {stats && (
+            <dl className="flex flex-wrap gap-x-8 gap-y-2 border-t border-line-2 py-3.5">
+              {[
+                ["মূল্যায়িত", `${bn(stats.totalEvaluated)} জন`],
+                ["গড় নম্বর", stats.totalEvaluated ? bn(stats.avgScore) : "–"],
+                ["নিয়োগের যোগ্য", `${bn(stats.hiredCount)} জন`],
+              ].map(([k, v]) => (
+                <div key={k}>
+                  <dt className="k-meta">{k}</dt>
+                  <dd className="text-[1.0625rem] font-bold">{v}</dd>
+                </div>
+              ))}
+            </dl>
+          )}
         </section>
+
+        <div className="space-y-5">
+          <section className="k-card k-pad">
+            <h2 className="k-h2 mb-3.5">নোটিশ পাঠান</h2>
+            <form onSubmit={handleSendAnnouncement} className="space-y-3.5">
+              <FormField label="শিরোনাম" value={title} onChange={setTitle} required maxLength={200} placeholder="ক্লাসের আগে মাখরাজ শিট পড়ে আসুন" />
+              <FormField label="বিস্তারিত" rows={3} value={text} onChange={setText} required maxLength={5000} />
+              <div className="flex items-center gap-3">
+                <select value={target} onChange={(e) => setTarget(e.target.value)} aria-label="কোন ব্যাচে পাঠাবেন" className="k-inp flex-1">
+                  <option value="batch">
+                    {batchName(batch)}
+                    {count != null ? `, ${bn(count)} জন` : ""}
+                  </option>
+                  <option value="all">সব ব্যাচ</option>
+                </select>
+                <Btn v="p" icon={isBroadcasting ? Loader2 : Send} spin={isBroadcasting} type="submit" disabled={isBroadcasting}>
+                  {isBroadcasting ? "যাচ্ছে…" : "পাঠান"}
+                </Btn>
+              </div>
+              <FlashMessage flash={broadcastFlash.flash} onClose={broadcastFlash.clear} />
+            </form>
+          </section>
+
+          <section className="k-card px-5 pb-1 pt-5 sm:px-6">
+            <h2 className="k-h2 mb-3">সাম্প্রতিক নোটিশ</h2>
+            {batchNotices.length === 0 ? (
+              <Empty icon={Megaphone} title="এই ব্যাচে কোনো নোটিশ নেই" className="border-t border-line-2 !py-7" />
+            ) : (
+              <ul>
+                {(allNotices ? batchNotices : batchNotices.slice(0, SHOW_NOTICES)).map((n) => (
+                  <li key={n._id} className="flex items-start gap-3 border-t border-line-2 py-3">
+                    <div className="min-w-0 flex-1">
+                      <div className="font-semibold leading-snug">{n.title}</div>
+                      <p className="k-sub line-clamp-2 whitespace-pre-line">{n.content}</p>
+                      <div className="k-meta mt-0.5">{[batchShort(n.track || "all"), n.instructorName, ago(n.createdAt, now)].filter(Boolean).join(", ")}</div>
+                    </div>
+                    {canDelete(n) && (
+                      <button type="button" className="k-btn ic sm border-transparent text-ink-3" disabled={deletingId === n._id} onClick={() => handleDeleteNotice(n)} aria-label={`"${n.title}" মুছে ফেলুন`} title="মুছে ফেলুন">
+                        {deletingId === n._id ? <Loader2 className="animate-spin" /> : <Trash2 />}
+                      </button>
+                    )}
+                  </li>
+                ))}
+              </ul>
+            )}
+            {batchNotices.length > SHOW_NOTICES && (
+              <button type="button" className="k-act border-t border-line-2 !text-brand" onClick={() => setAllNotices(!allNotices)}>
+                {allNotices ? "কম দেখুন" : `আরও ${bn(batchNotices.length - SHOW_NOTICES)}টি দেখুন`}
+              </button>
+            )}
+          </section>
+        </div>
       </div>
 
-      {evalModalTrainee && (
-        <QuickEvalModal
-          key={evalModalTrainee._id}
-          trainee={evalModalTrainee}
-          onClose={() => setEvalModalTrainee(null)}
-          onSaved={handleEvalSaved}
-        />
-      )}
+      {evalFor && <QuickEvalModal key={evalFor._id} trainee={evalFor} onClose={() => setEvalFor(null)} onSaved={handleEvalSaved} />}
+      <Toast toast={toast} onClose={hideToast} />
     </div>
   );
 }

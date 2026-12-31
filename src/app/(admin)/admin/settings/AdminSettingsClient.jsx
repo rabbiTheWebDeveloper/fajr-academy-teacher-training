@@ -1,32 +1,18 @@
 'use client';
 
-import React, { useState } from "react";
-import {
-  CreditCard,
-  Phone,
-  ShieldCheck,
-  CheckCircle2,
-  AlertCircle,
-  Save,
-  Lock,
-  Sun,
-  Moon,
-  RotateCcw,
-  RefreshCw,
-  Copy,
-  Check,
-  Database,
-  Building2,
-  CalendarClock,
-  Clock,
-  Info,
-  X,
-} from "lucide-react";
+import { useState } from "react";
+import { BellRing, Building2, Check, CircleAlert, CircleCheck, Copy, CreditCard, Moon, Palette, RefreshCw, RotateCcw, Sun, Wallet, X } from "lucide-react";
+import PageHeader from "@/components/panel/PageHeader";
+import MoreMenu from "@/components/panel/MoreMenu";
+import FormField from "@/components/panel/FormField";
+import SaveBar from "@/components/panel/SaveBar";
+import { Btn, Chip, Field, Note, bn, taka } from "@/components/kit";
 import { useAdminTheme } from "../../AdminThemeContext";
 import { useAdminAccess } from "../../AdminAccessContext";
-import { DbErrorBanner, callApi, useConfirm } from "../../_shared/admin-ui";
+import { AdminToast, DbErrorBanner, callApi, useConfirm, useToast } from "../../_shared/admin-ui";
 import {
   admissionState,
+  discountPercent,
   formatEnrollmentDateBn,
   normalizeEnrollmentDate,
   toDhakaInputValue,
@@ -60,6 +46,14 @@ const EDITABLE = [
   "defaultTheme",
 ];
 
+const SECTIONS = [
+  { id: "pricing", label: "ফি ও ভর্তি", icon: Wallet },
+  { id: "gateway", label: "পেমেন্ট গেটওয়ে", icon: CreditCard },
+  { id: "support", label: "প্রতিষ্ঠান ও সাপোর্ট", icon: Building2 },
+  { id: "security", label: "নোটিফিকেশন", icon: BellRing },
+  { id: "theme", label: "থিম", icon: Palette },
+];
+
 function pickEditable(source) {
   const out = {};
   for (const k of EDITABLE) if (source?.[k] !== undefined) out[k] = source[k];
@@ -68,6 +62,7 @@ function pickEditable(source) {
 
 export default function AdminSettingsClient({ initialSettings, isDefault, gateway: initialGateway, loadError: initialLoadError }) {
   const [settings, setSettings] = useState(initialSettings || {});
+  const [savedSettings, setSavedSettings] = useState(initialSettings || {}); // last saved copy, for "আগের মতো করুন"
   const [loaded, setLoaded] = useState(Boolean(initialSettings));
   const [notSavedYet, setNotSavedYet] = useState(Boolean(isDefault));
   const [gateway, setGateway] = useState(initialGateway || { mode: "sandbox", configured: false });
@@ -75,11 +70,10 @@ export default function AdminSettingsClient({ initialSettings, isDefault, gatewa
   const [reloading, setReloading] = useState(false);
   const [activeTab, setActiveTab] = useState("pricing");
   const [saving, setSaving] = useState(false);
-  const [saveSuccess, setSaveSuccess] = useState(null);
-  const [saveError, setSaveError] = useState(null);
   const [copiedField, setCopiedField] = useState(null);
   const { confirm, confirmDialog } = useConfirm();
-  const { theme, setTheme, isLight } = useAdminTheme();
+  const { toast, showToast, hideToast } = useToast();
+  const { theme, setTheme } = useAdminTheme();
   const { can } = useAdminAccess();
   const canEdit = can("settings", "update"); // read-only roles can look but not save / reset
 
@@ -87,20 +81,13 @@ export default function AdminSettingsClient({ initialSettings, isDefault, gatewa
     setSettings((prev) => ({ ...prev, [field]: val }));
   };
 
-  const flash = (type, text) => {
-    if (type === "success") {
-      setSaveError(null);
-      setSaveSuccess(text);
-      setTimeout(() => setSaveSuccess(null), 4000);
-    } else {
-      setSaveSuccess(null);
-      setSaveError(text);
-      setTimeout(() => setSaveError(null), 8000);
-    }
-  };
+  const flash = (type, text) => showToast(text, type === "error" ? "error" : undefined);
 
   const applyServer = (data) => {
-    if (data.settings) setSettings(pickEditable(data.settings));
+    if (data.settings) {
+      setSettings(pickEditable(data.settings));
+      setSavedSettings(pickEditable(data.settings));
+    }
     if (data.gateway) setGateway(data.gateway);
     setLoaded(true);
     setNotSavedYet(false);
@@ -126,8 +113,6 @@ export default function AdminSettingsClient({ initialSettings, isDefault, gatewa
       return;
     }
     setSaving(true);
-    setSaveSuccess(null);
-    setSaveError(null);
     const { ok, data, message } = await callApi("/api/admin/settings", { method: "PUT", body: pickEditable(settings) });
     setSaving(false);
     if (!ok) {
@@ -162,770 +147,265 @@ export default function AdminSettingsClient({ initialSettings, isDefault, gatewa
     }
   };
 
-  const tabs = [
-    { id: "pricing", label: "কোর্স ও ভর্তি ফি", icon: CreditCard },
-    { id: "gateway", label: "পেমেন্ট গেটওয়ে", icon: ShieldCheck },
-    { id: "support", label: "প্রতিষ্ঠান ও সাপোর্ট", icon: Phone },
-    { id: "security", label: "ভর্তি ও নোটিফিকেশন", icon: Lock },
-    { id: "theme", label: "থিম ও ডিসপ্লে", icon: Sun },
-  ];
-
-  const panelCls = `p-6 sm:p-8 rounded-3xl border space-y-6 transition-all ${
-    isLight ? "bg-white border-slate-200 shadow-sm" : "bg-slate-900 border-slate-800 shadow-xl"
-  }`;
-  const labelCls = `block font-bold mb-1.5 ${isLight ? "text-slate-700" : "text-slate-300"}`;
-  const inputCls = `w-full px-3 py-2.5 rounded-xl border text-xs outline-hidden ${
-    isLight ? "" : "bg-slate-950 border-slate-700 text-white focus:border-amber-500"
-  }`;
-  const hintCls = "text-[11px] text-slate-400 mt-1 leading-relaxed";
   const val = (k) => settings[k] ?? "";
-  const disabled = saving || !loaded || !canEdit;
+  const field = (name) => ({ value: val(name), onChange: (v) => handleChange(name, v) });
+  const changes = EDITABLE.filter((k) => String(settings[k] ?? "") !== String(savedSettings[k] ?? "")).length;
+  const admission = admissionState(settings);
+  const endIso = settings.enrollmentEndDate || "";
+  const nextIso = settings.nextEnrollmentStartDate || "";
+  const invalidOrder = Boolean(endIso && nextIso) && Date.parse(nextIso) <= Date.parse(endIso);
+  const off = discountPercent(settings.coursePrice, settings.regularCoursePrice);
+
+  const dateField = (name, label, hint) => {
+    const iso = settings[name] || "";
+    return (
+      <Field label={label} hint={iso ? `${formatEnrollmentDateBn(iso)} (বাংলাদেশ সময়)` : hint}>
+        <span className="flex gap-2">
+          <input type="datetime-local" value={toDhakaInputValue(iso)} onChange={(e) => handleChange(name, normalizeEnrollmentDate(e.target.value) || "")} className="k-inp" />
+          {iso && <Btn icon={X} className="ic shrink-0" onClick={() => handleChange(name, "")} aria-label={`${label}: তারিখ মুছুন`} title="তারিখ মুছুন" />}
+        </span>
+      </Field>
+    );
+  };
+
+  const switchRow = (name, title, text) => (
+    <label className="flex cursor-pointer items-start justify-between gap-5 py-3.5">
+      <span>
+        <span className="block font-semibold">{title}</span>
+        <span className="k-sub block">{text}</span>
+      </span>
+      <input type="checkbox" role="switch" checked={settings[name] !== false} onChange={(e) => handleChange(name, e.target.checked)} className="mt-1 size-5 shrink-0 cursor-pointer accent-brand" />
+    </label>
+  );
 
   return (
-    <div className="space-y-6 max-w-5xl mx-auto">
+    <div>
       {confirmDialog}
-      {/* Top Header */}
-      <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
-        <div>
-          <div
-            className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold mb-2 border ${
-              isLight ? "bg-amber-100 text-amber-900 border-amber-300" : "bg-amber-500/10 border-amber-500/30 text-amber-300"
-            }`}
-          >
-            <Database className="w-3.5 h-3.5 text-amber-500" />
-            MongoDB Persisted Config System
-          </div>
-          <h1 className={`text-xl sm:text-3xl font-black tracking-tight ${isLight ? "text-slate-900" : "text-white"}`}>
-            গ্লোবাল সিস্টেম সেটিংস ও মডেল কনফিগারেশন
-          </h1>
-          <p className={`text-xs sm:text-sm mt-1 font-medium ${isLight ? "text-slate-600" : "text-slate-400"}`}>
-            কোর্স ফি, ভর্তি নিয়ন্ত্রণ, হেল্পলাইন, নোটিফিকেশন ও থিম লাইভ নিয়ন্ত্রণ
-          </p>
-        </div>
-
-        <div className="flex items-center gap-2">
-          <button
-            type="button"
-            onClick={reload}
-            disabled={reloading || saving}
-            className={`px-3 py-2 rounded-xl text-xs font-bold border flex items-center gap-1.5 transition-all cursor-pointer disabled:opacity-50 ${
-              isLight ? "bg-white hover:bg-slate-100 border-slate-300 text-slate-700 shadow-xs" : "bg-slate-900 hover:bg-slate-800 border-slate-800 text-slate-300"
-            }`}
-            title="ডাটাবেজ থেকে আবার লোড করুন"
-          >
-            <RefreshCw className={`w-3.5 h-3.5 text-slate-400 ${reloading ? "animate-spin" : ""}`} />
-            <span className="hidden sm:inline">রিফ্রেশ</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={handleResetDefaults}
-            disabled={disabled}
-            className={`px-3 py-2 rounded-xl text-xs font-bold border flex items-center gap-1.5 transition-all cursor-pointer disabled:opacity-50 ${
-              isLight ? "bg-white hover:bg-slate-100 border-slate-300 text-slate-700 shadow-xs" : "bg-slate-900 hover:bg-slate-800 border-slate-800 text-slate-300"
-            }`}
-            title="ডিফল্ট সেটিংসে ফিরিয়ে নিন"
-          >
-            <RotateCcw className="w-3.5 h-3.5 text-slate-400" />
-            <span className="hidden sm:inline">রিসেট</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={handleSave}
-            disabled={disabled}
-            className="px-5 py-2.5 rounded-xl bg-gradient-to-r from-amber-500 to-amber-600 hover:from-amber-600 hover:to-amber-700 text-slate-950 font-black text-xs flex items-center gap-2 shadow-md shadow-amber-500/20 transition-all cursor-pointer disabled:opacity-50"
-          >
-            {saving ? (
-              <>
-                <RefreshCw className="w-4 h-4 animate-spin" /> সংরক্ষণ হচ্ছে...
-              </>
-            ) : (
-              <>
-                <Save className="w-4 h-4" /> সেটিংস সংরক্ষণ
-              </>
-            )}
-          </button>
-        </div>
-      </div>
-
-      <DbErrorBanner message={loadError} isLight={isLight} onRetry={reload} retrying={reloading} />
-
+      <AdminToast toast={toast} onClose={hideToast} />
+      <PageHeader
+        title="সেটিংস"
+        sub="ভর্তি, ফি, গেটওয়ে ও যোগাযোগের তথ্য"
+        actions={
+          canEdit ? (
+            <MoreMenu
+              className="!h-[42px] !w-[42px] max-sm:!flex-none"
+              items={[
+                { icon: RefreshCw, label: "আবার লোড করুন", disabled: reloading || saving, onSelect: reload },
+                { icon: RotateCcw, label: "সব সেটিংস ডিফল্ট করুন", danger: true, disabled: saving || !loaded, onSelect: handleResetDefaults },
+              ]}
+            />
+          ) : null
+        }
+      />
+      <DbErrorBanner message={loadError} onRetry={reload} retrying={reloading} />
+      {!canEdit && (
+        <Note tone="a" className="mb-4">
+          আপনার রোলে সেটিংস শুধু দেখা যায়, বদলানো যায় না।
+        </Note>
+      )}
       {notSavedYet && loaded && (
-        <div
-          className={`p-3.5 rounded-2xl border text-xs font-bold flex items-center gap-2 ${
-            isLight ? "bg-blue-50 border-blue-200 text-blue-900" : "bg-blue-500/10 border-blue-500/30 text-blue-200"
-          }`}
-        >
-          <Info className="w-4 h-4 shrink-0" />
-          <span>এখনো কোনো সেটিংস সংরক্ষণ করা হয়নি — নিচে ডিফল্ট মান দেখানো হচ্ছে। &quot;সেটিংস সংরক্ষণ&quot; চাপলে এগুলো ডাটাবেজে সংরক্ষিত হবে।</span>
-        </div>
+        <Note tone="b" className="mb-4" title="এখনো কোনো সেটিংস সংরক্ষণ করা হয়নি">
+          নিচে ডিফল্ট মান দেখানো হচ্ছে। একবার সংরক্ষণ করলে এগুলোই কার্যকর থাকবে।
+        </Note>
       )}
 
-      {saveSuccess && (
-        <div role="status" className="p-3.5 rounded-2xl bg-emerald-500/10 border border-emerald-500/30 text-emerald-800 dark:text-emerald-300 text-xs font-bold flex items-center gap-2 animate-fadeIn">
-          <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
-          <span>{saveSuccess}</span>
-        </div>
-      )}
-
-      {saveError && (
-        <div role="alert" className="p-3.5 rounded-2xl bg-rose-500/10 border border-rose-500/30 text-rose-800 dark:text-rose-300 text-xs font-bold flex items-center gap-2 animate-fadeIn">
-          <AlertCircle className="w-4 h-4 text-rose-600 shrink-0" />
-          <span>{saveError}</span>
-        </div>
-      )}
-
-      {/* Tabs Bar */}
-      <div className={`flex items-center gap-1.5 p-1.5 rounded-2xl border overflow-x-auto ${isLight ? "bg-white border-slate-200 shadow-xs" : "bg-slate-900 border-slate-800"}`}>
-        {tabs.map((tab) => {
-          const Icon = tab.icon;
-          const active = activeTab === tab.id;
-          return (
+      <div className="grid items-start gap-5 lg:grid-cols-[210px_minmax(0,1fr)]">
+        <nav aria-label="সেটিংসের বিভাগ" className="flex gap-1 overflow-x-auto max-lg:-mx-4 max-lg:px-4 lg:sticky lg:top-5 lg:grid">
+          {SECTIONS.map(({ id, label, icon: Icon }) => (
             <button
-              key={tab.id}
+              key={id}
               type="button"
-              onClick={() => setActiveTab(tab.id)}
-              className={`flex items-center gap-2 px-4 py-2.5 rounded-xl text-xs font-bold whitespace-nowrap transition-all cursor-pointer ${
-                active
-                  ? "bg-gradient-to-r from-amber-500 to-amber-600 text-slate-950 shadow-md shadow-amber-500/20 font-black"
-                  : isLight
-                  ? "text-slate-700 hover:text-slate-950 hover:bg-slate-100"
-                  : "text-slate-400 hover:text-white hover:bg-slate-800"
-              }`}
+              aria-current={activeTab === id ? "page" : undefined}
+              onClick={() => setActiveTab(id)}
+              className={`flex h-11 shrink-0 cursor-pointer items-center gap-3 rounded-[10px] border px-3.5 text-[0.9375rem] font-medium ${activeTab === id ? "border-line bg-surface font-semibold text-ink" : "border-transparent text-ink-2 hover:text-ink"}`}
             >
-              <Icon className={`w-4 h-4 ${active ? "text-slate-950" : isLight ? "text-slate-500" : "text-slate-400"}`} />
-              <span>{tab.label}</span>
+              <Icon className="size-[18px] shrink-0" /> {label}
             </button>
-          );
-        })}
-      </div>
+          ))}
+        </nav>
 
-      {/* Form Content Panel */}
-      <form onSubmit={handleSave} className="space-y-6">
-        {!canEdit && (
-          <div
-            role="status"
-            className={`p-3 rounded-xl border text-xs font-bold ${
-              isLight ? "bg-amber-50 border-amber-300 text-amber-900" : "bg-amber-500/10 border-amber-500/40 text-amber-200"
-            }`}
-          >
-            আপনার রোলে সেটিংস শুধু দেখার অনুমতি আছে — পরিবর্তন সংরক্ষণ করা যাবে না।
-          </div>
-        )}
-        <fieldset disabled={!loaded || !canEdit} className="space-y-6 disabled:opacity-60">
-          {/* TAB 1: PRICING & ADMISSION */}
-          {activeTab === "pricing" && (
-            <div className={panelCls}>
-              <div className="flex items-center justify-between border-b pb-4 border-slate-200 dark:border-slate-800">
-                <div>
-                  <h3 className={`text-base font-black flex items-center gap-2 ${isLight ? "text-slate-900" : "text-white"}`}>
-                    <CreditCard className="w-5 h-5 text-amber-500" /> কোর্স ফি ও ভর্তি কনফিগারেশন
-                  </h3>
-                  <p className={`text-xs mt-1 font-medium ${isLight ? "text-slate-500" : "text-slate-400"}`}>
-                    প্রোগ্রামের অফার ফি, রেগুলার ফি, ব্যাচ নম্বর ও ভর্তি স্ট্যাটাস নিয়ন্ত্রণ
-                  </p>
-                </div>
-                <span
-                  className={`px-3 py-1 rounded-full text-xs font-mono font-bold ${
-                    settings.admissionStatus === "open"
-                      ? isLight
-                        ? "bg-emerald-100 text-emerald-800 border border-emerald-300"
-                        : "bg-emerald-500/20 text-emerald-300 border border-emerald-500/30"
-                      : isLight
-                      ? "bg-amber-100 text-amber-800 border border-amber-300"
-                      : "bg-amber-500/20 text-amber-300 border border-amber-500/30"
-                  }`}
-                >
-                  {settings.admissionStatus === "open" ? "● ভর্তি চলছে (OPEN)" : settings.admissionStatus === "waitlist" ? "● ওয়েটিং লিস্ট" : "● ভর্তি বন্ধ"}
-                </span>
-              </div>
-
-              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5 text-xs">
-                <div>
-                  <label className={labelCls}>অফার কোর্স ফি (BDT) *</label>
-                  <div className="relative">
-                    <input
-                      type="number"
-                      min="0"
-                      value={val("coursePrice")}
-                      onChange={(e) => handleChange("coursePrice", e.target.value)}
-                      className={`${inputCls} font-mono font-bold text-sm`}
-                      required
-                    />
-                    <span className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 font-bold">৳</span>
-                  </div>
-                  <p className={hintCls}>ডিফল্ট মূল্য — কোনো কোর্সে নিজস্ব ফি সেট না থাকলে এই পরিমাণ চার্জ হয়। প্রতিটি ব্যাচের ফি &quot;কোর্স ও সেশন&quot; পেজ থেকে নির্ধারিত হয়।</p>
-                </div>
-
-                <div>
-                  <label className={labelCls}>রেগুলার ফি (স্ট্রাইকথ্রু মূল্য)</label>
-                  <div className="relative">
-                    <input
-                      type="number"
-                      min="0"
-                      value={val("regularCoursePrice")}
-                      onChange={(e) => handleChange("regularCoursePrice", e.target.value)}
-                      className={`${inputCls} font-mono text-sm`}
-                    />
-                    <span className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 font-bold">৳</span>
-                  </div>
-                  <p className={hintCls}>মার্কেটিং পৃষ্ঠায় ডিসকাউন্ট হিসেবে দৃশ্যমান হবে।</p>
-                </div>
-
-                <div>
-                  <label className={labelCls}>ভর্তি স্ট্যাটাস</label>
-                  <select value={val("admissionStatus") || "open"} onChange={(e) => handleChange("admissionStatus", e.target.value)} className={`${inputCls} font-bold`}>
-                    <option value="open">Open (ভর্তি চালু রয়েছে)</option>
-                    <option value="closed">Closed (ভর্তি বন্ধ)</option>
-                    <option value="waitlist">Waitlist (ওয়েটিং লিস্ট)</option>
-                  </select>
-                  <p className={hintCls}>
-                    Closed হলে চেকআউটে সার্ভার নতুন পেমেন্ট শুরু করতে দেয় না। Waitlist হলে রেজিস্ট্রেশন পেজে ওয়েটিং লিস্টের বার্তা দেখায়।
-                  </p>
-                </div>
-
-                <div className="sm:col-span-2">
-                  <label className={labelCls}>বর্তমান ব্যাচের নাম ও ট্র্যাক</label>
-                  <input
-                    type="text"
-                    value={val("currentBatch")}
-                    onChange={(e) => handleChange("currentBatch", e.target.value)}
-                    className={`${inputCls} font-medium`}
-                    placeholder="যেমন: TOT Batch 014 (September 2026)"
-                  />
-                </div>
-
-                <div>
-                  <label className={labelCls}>সর্বোচ্চ শিক্ষার্থী কোটা</label>
-                  <input
-                    type="number"
-                    min="0"
-                    value={val("maxSeatsPerBatch")}
-                    onChange={(e) => handleChange("maxSeatsPerBatch", e.target.value)}
-                    className={`${inputCls} font-mono`}
-                  />
-                </div>
-
-                <div>
-                  <label className={labelCls}>সার্টিফিকেট নম্বর প্রিফিক্স</label>
-                  <input
-                    type="text"
-                    value={val("certificatePrefix")}
-                    onChange={(e) => handleChange("certificatePrefix", e.target.value)}
-                    className={`${inputCls} font-mono`}
-                    placeholder="FJR-TOT-2026"
-                  />
-                </div>
-
-                <div>
-                  <label className={labelCls}>ওরিয়েন্টেশন তারিখ</label>
-                  <input
-                    type="text"
-                    value={val("orientationDate")}
-                    onChange={(e) => handleChange("orientationDate", e.target.value)}
-                    className={inputCls}
-                    placeholder="২০ সেপ্টেম্বর ২০২৬"
-                  />
-                </div>
-
-                <div>
-                  <label className={labelCls}>ক্লাস / ওরিয়েন্টেশন সময়</label>
-                  <input
-                    type="text"
-                    value={val("orientationTime")}
-                    onChange={(e) => handleChange("orientationTime", e.target.value)}
-                    className={inputCls}
-                    placeholder="রাত ৮:০০ টা – ৯:৩০ টা"
-                  />
-                </div>
-              </div>
-
-              {/* Enrollment Window: End Date & Next Start Date (with Marketing Countdown) */}
-              {(() => {
-                const endIso = settings.enrollmentEndDate || "";
-                const nextIso = settings.nextEnrollmentStartDate || "";
-                const endPreview = formatEnrollmentDateBn(endIso);
-                const nextPreview = formatEnrollmentDateBn(nextIso);
-                const invalidOrder =
-                  Boolean(endIso && nextIso) && Date.parse(nextIso) <= Date.parse(endIso);
-                const livePreview = admissionState(settings);
-
-                return (
-                  <div
-                    className={`rounded-2xl border p-4 sm:p-5 space-y-4 ${
-                      isLight ? "bg-amber-50/50 border-amber-200/80" : "bg-slate-950/70 border-amber-500/25"
-                    }`}
-                  >
-                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-                      <div>
-                        <h4 className={`text-sm font-black flex items-center gap-2 ${isLight ? "text-slate-900" : "text-white"}`}>
-                          <CalendarClock className="w-4 h-4 text-amber-500" />
-                          ভর্তি শেষ ও পরবর্তী ভর্তি শুরুর তারিখ (লাইভ কাউন্টডাউন)
-                        </h4>
-                        <p className={`text-[11px] mt-0.5 ${isLight ? "text-slate-600" : "text-slate-400"}`}>
-                          বাংলাদেশ সময় (UTC+6) অনুযায়ী সেট করুন। মার্কেটিং পেজে লাইভ কাউন্টডাউন দেখাবে এবং শেষ সময় পেরিয়ে গেলে ভর্তি স্বয়ংক্রিয়ভাবে বন্ধ হবে।
-                        </p>
-                      </div>
-                      <span
-                        className={`self-start sm:self-center shrink-0 rounded-full border px-3 py-1 text-[11px] font-bold ${
-                          livePreview.closed
-                            ? isLight
-                              ? "bg-rose-50 border-rose-300 text-rose-800"
-                              : "bg-rose-500/15 border-rose-500/40 text-rose-300"
-                            : isLight
-                              ? "bg-emerald-50 border-emerald-300 text-emerald-800"
-                              : "bg-emerald-500/15 border-emerald-500/40 text-emerald-300"
-                        }`}
-                      >
-                        {livePreview.label}
-                      </span>
-                    </div>
-
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 text-xs">
-                      <div>
-                        <div className="flex items-center justify-between mb-1.5">
-                          <label className={`font-bold flex items-center gap-1.5 ${isLight ? "text-slate-700" : "text-slate-300"}`}>
-                            <Clock className="w-3.5 h-3.5 text-rose-500" />
-                            বর্তমান ভর্তি শেষের তারিখ ও সময় (Enrollment End)
-                          </label>
-                          {endIso && (
-                            <button
-                              type="button"
-                              onClick={() => handleChange("enrollmentEndDate", "")}
-                              className="inline-flex items-center gap-0.5 text-[11px] font-bold text-rose-500 hover:underline cursor-pointer"
-                            >
-                              <X className="w-3 h-3" /> মুছুন
-                            </button>
-                          )}
-                        </div>
-                        <input
-                          type="datetime-local"
-                          value={toDhakaInputValue(endIso)}
-                          onChange={(e) => handleChange("enrollmentEndDate", normalizeEnrollmentDate(e.target.value) || "")}
-                          className={`${inputCls} font-mono`}
-                        />
-                        <p className={hintCls}>
-                          {endPreview
-                            ? `মার্কেটিং পেজে দেখাবে: ${endPreview} পর্যন্ত (বাংলাদেশ সময়)`
-                            : "খালি রাখলে কোনো নির্ধারিত শেষ সময় থাকবে না।"}
-                        </p>
-                      </div>
-
-                      <div>
-                        <div className="flex items-center justify-between mb-1.5">
-                          <label className={`font-bold flex items-center gap-1.5 ${isLight ? "text-slate-700" : "text-slate-300"}`}>
-                            <Clock className="w-3.5 h-3.5 text-emerald-500" />
-                            পরবর্তী ভর্তি শুরুর তারিখ ও সময় (Next Enrollment Start)
-                          </label>
-                          {nextIso && (
-                            <button
-                              type="button"
-                              onClick={() => handleChange("nextEnrollmentStartDate", "")}
-                              className="inline-flex items-center gap-0.5 text-[11px] font-bold text-rose-500 hover:underline cursor-pointer"
-                            >
-                              <X className="w-3 h-3" /> মুছুন
-                            </button>
-                          )}
-                        </div>
-                        <input
-                          type="datetime-local"
-                          value={toDhakaInputValue(nextIso)}
-                          onChange={(e) => handleChange("nextEnrollmentStartDate", normalizeEnrollmentDate(e.target.value) || "")}
-                          className={`${inputCls} font-mono`}
-                        />
-                        <p className={hintCls}>
-                          {nextPreview
-                            ? `বর্তমান ভর্তি শেষ হলে পরবর্তী শুরুর কাউন্টডাউন দেখাবে: ${nextPreview}`
-                            : "ঐচ্ছিক — ভর্তি শেষ হওয়ার পর পরবর্তী ব্যাচ কবে শুরু হবে তা দেখাতে দিন।"}
-                        </p>
-                      </div>
-                    </div>
-
-                    {invalidOrder && (
-                      <div
-                        role="alert"
-                        className={`p-3 rounded-xl border text-xs font-bold flex items-center gap-2 ${
-                          isLight ? "bg-rose-50 border-rose-300 text-rose-800" : "bg-rose-500/15 border-rose-500/40 text-rose-200"
-                        }`}
-                      >
-                        <AlertCircle className="w-4 h-4 shrink-0" />
-                        পরবর্তী ভর্তি শুরুর সময় অবশ্যই বর্তমান ভর্তি শেষের সময়ের পরে হতে হবে।
-                      </div>
-                    )}
-                  </div>
-                );
-              })()}
-            </div>
-          )}
-
-          {/* TAB 2: PAYMENT GATEWAY (read-only status) */}
-          {activeTab === "gateway" && (
-            <div className={panelCls}>
-              <div className="flex items-center justify-between border-b pb-4 border-slate-200 dark:border-slate-800">
-                <div>
-                  <h3 className={`text-base font-black flex items-center gap-2 ${isLight ? "text-slate-900" : "text-white"}`}>
-                    <ShieldCheck className="w-5 h-5 text-emerald-500" /> SSLCommerz গেটওয়ে ও মোবাইল ব্যাংকিং
-                  </h3>
-                  <p className={`text-xs mt-1 font-medium ${isLight ? "text-slate-500" : "text-slate-400"}`}>
-                    গেটওয়ের ক্রেডেনশিয়াল সার্ভারের এনভায়রনমেন্ট ভেরিয়েবলে থাকে — এখান থেকে দেখা বা পরিবর্তন করা যায় না
-                  </p>
-                </div>
-                <div
-                  className={`px-3 py-1 rounded-full text-xs font-bold uppercase tracking-wider ${
-                    gateway.mode === "live"
-                      ? isLight
-                        ? "bg-emerald-100 text-emerald-800 border border-emerald-300"
-                        : "bg-emerald-500/20 text-emerald-300 border border-emerald-500/30"
-                      : isLight
-                      ? "bg-amber-100 text-amber-800 border border-amber-300"
-                      : "bg-amber-500/20 text-amber-300 border border-amber-500/30"
-                  }`}
-                >
-                  {gateway.mode === "live" ? "🟢 Live Gateway" : "🟡 Sandbox Mode"}
-                </div>
-              </div>
-
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-5 text-xs">
-                {/* Read-only gateway status card */}
-                <div
-                  className={`sm:col-span-2 p-4 rounded-2xl border space-y-2 ${
-                    gateway.configured
-                      ? isLight
-                        ? "bg-emerald-50 border-emerald-200"
-                        : "bg-emerald-500/10 border-emerald-500/30"
-                      : isLight
-                      ? "bg-rose-50 border-rose-200"
-                      : "bg-rose-500/10 border-rose-500/30"
-                  }`}
-                >
-                  <div className={`font-black text-sm flex items-center gap-2 ${isLight ? "text-slate-900" : "text-white"}`}>
-                    {gateway.configured ? <CheckCircle2 className="w-4 h-4 text-emerald-500" /> : <AlertCircle className="w-4 h-4 text-rose-500" />}
-                    <span>
-                      SSLCommerz: <span className="font-mono uppercase">{gateway.mode}</span> ·{" "}
-                      {gateway.configured ? "কনফিগার করা আছে" : "কনফিগার করা নেই — .env-এ SSLCOMMERZ_STORE_ID/PASSWORD দিন"}
-                    </span>
-                  </div>
-                  <p className={`leading-relaxed ${isLight ? "text-slate-600" : "text-slate-300"}`}>
-                    অনলাইন পেমেন্ট সার্ভারে SSLCommerz validation API দিয়ে স্বয়ংক্রিয়ভাবে যাচাই হয় এবং যাচাইয়ের সাথে সাথে ট্রেইনির অ্যাকাউন্ট ও কোর্স
-                    এনরোলমেন্ট সক্রিয় হয় — আলাদা অনুমোদনের প্রয়োজন নেই। Live/Sandbox মোড{" "}
-                    <code className="font-mono text-amber-600 dark:text-amber-400">SSLCOMMERZ_IS_LIVE</code> এনভায়রনমেন্ট ভেরিয়েবল দিয়ে নির্ধারিত হয়।
-                  </p>
-                </div>
-
-                <div>
-                  <label className={labelCls}>bKash মার্চেন্ট হেল্পলাইন / নাম্বার</label>
-                  <input
-                    type="text"
-                    value={val("bkashMerchantNumber")}
-                    onChange={(e) => handleChange("bkashMerchantNumber", e.target.value)}
-                    className={`${inputCls} font-mono`}
-                  />
-                </div>
-
-                <div>
-                  <label className={labelCls}>Nagad মার্চেন্ট নাম্বার</label>
-                  <input
-                    type="text"
-                    value={val("nagadMerchantNumber")}
-                    onChange={(e) => handleChange("nagadMerchantNumber", e.target.value)}
-                    className={`${inputCls} font-mono`}
-                  />
-                </div>
-                <p className={`sm:col-span-2 -mt-3 ${hintCls}`}>
-                  ম্যানুয়াল বিকাশ/নগদ পেমেন্টের নম্বর হিসেবে ট্রেইনিদের দেখানো হয়। প্রাপ্ত পেমেন্ট &quot;পেমেন্ট ভেরিফিকেশন&quot; পেজ থেকে ম্যানুয়ালি রেকর্ড করুন।
-                </p>
-
-                {/* IPN Webhook URL Info Box */}
-                <div
-                  className={`sm:col-span-2 p-4 rounded-2xl border flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 ${
-                    isLight ? "bg-slate-50 border-slate-200" : "bg-slate-950 border-slate-800"
-                  }`}
-                >
-                  <div>
-                    <span className={`font-bold block text-xs ${isLight ? "text-slate-900" : "text-white"}`}>
-                      SSLCommerz IPN (Instant Payment Notification) Webhook Endpoint
-                    </span>
-                    <code className="text-[11px] text-amber-600 dark:text-amber-400 font-mono mt-0.5 block">/api/payment/sslcommerz/ipn</code>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => handleCopy(`${window.location.origin}/api/payment/sslcommerz/ipn`, "ipn")}
-                    className={`px-3 py-1.5 rounded-xl text-xs font-bold border flex items-center gap-1.5 cursor-pointer shrink-0 ${
-                      copiedField === "ipn"
-                        ? "bg-emerald-500 text-white border-emerald-600"
-                        : isLight
-                        ? "bg-white border-slate-300 text-slate-700 hover:bg-slate-100"
-                        : "bg-slate-900 border-slate-800 text-slate-300 hover:bg-slate-800"
-                    }`}
-                  >
-                    {copiedField === "ipn" ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
-                    <span>{copiedField === "ipn" ? "কপি হয়েছে" : "URL কপি করুন"}</span>
-                  </button>
-                </div>
-              </div>
-            </div>
-          )}
-
-          {/* TAB 3: INSTITUTE, SUPPORT & CONTACT */}
-          {activeTab === "support" && (
-            <div className={panelCls}>
-              <div className="border-b pb-4 border-slate-200 dark:border-slate-800">
-                <h3 className={`text-base font-black flex items-center gap-2 ${isLight ? "text-slate-900" : "text-white"}`}>
-                  <Building2 className="w-5 h-5 text-blue-500" /> প্রতিষ্ঠান, হেল্পলাইন ও কমিউনিটি তথ্য
-                </h3>
-                <p className={`text-xs mt-1 font-medium ${isLight ? "text-slate-500" : "text-slate-400"}`}>
-                  ওয়েবসাইটের শিরোনাম, শিক্ষার্থীদের জন্য ফ্লোটিং হোয়াটসঅ্যাপ বাটন, ফোন ও ইমেইল সহায়তা লিঙ্ক
-                </p>
-              </div>
-
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-5 text-xs">
-                <div>
-                  <label className={labelCls}>প্রতিষ্ঠানের নাম</label>
-                  <input type="text" value={val("instituteName")} onChange={(e) => handleChange("instituteName", e.target.value)} className={inputCls} />
-                </div>
-
-                <div>
-                  <label className={labelCls}>ওয়েবসাইট শিরোনাম (Site Title)</label>
-                  <input type="text" value={val("siteTitle")} onChange={(e) => handleChange("siteTitle", e.target.value)} className={inputCls} />
-                </div>
-
-                <div className="sm:col-span-2">
-                  <label className={labelCls}>ট্যাগলাইন</label>
-                  <input type="text" value={val("tagline")} onChange={(e) => handleChange("tagline", e.target.value)} className={inputCls} />
-                </div>
-
-                <div>
-                  <label className={labelCls}>সাপোর্ট হেল্পলাইন ফোন *</label>
-                  <input
-                    type="text"
-                    value={val("helplinePhone")}
-                    onChange={(e) => handleChange("helplinePhone", e.target.value)}
-                    className={`${inputCls} font-mono font-bold`}
-                    placeholder="01XXXXXXXXX"
-                  />
-                </div>
-
-                <div>
-                  <label className={labelCls}>অফিসিয়াল সাপোর্ট ইমেইল *</label>
-                  <input
-                    type="email"
-                    value={val("supportEmail")}
-                    onChange={(e) => handleChange("supportEmail", e.target.value)}
-                    className={inputCls}
-                    placeholder="support@example.com"
-                  />
-                </div>
-
-                <div className="sm:col-span-2">
-                  <label className={labelCls}>WhatsApp ডিরেক্ট সাপোর্ট লিঙ্ক (https://)</label>
-                  <input
-                    type="text"
-                    value={val("whatsappSupport")}
-                    onChange={(e) => handleChange("whatsappSupport", e.target.value)}
-                    className={`${inputCls} font-mono`}
-                    placeholder="https://wa.me/8801XXXXXXXXX"
-                  />
-                  <p className={hintCls}>ল্যান্ডিং পেজের ফ্লোটিং চ্যাট বাটনে এই লিঙ্কটি কাজ করবে।</p>
-                </div>
-
-                <div className="sm:col-span-2">
-                  <label className={labelCls}>WhatsApp ট্রেইনি কমিউনিটি গ্রুপ লিঙ্ক (https://)</label>
-                  <input
-                    type="text"
-                    value={val("whatsappCommunityGroup")}
-                    onChange={(e) => handleChange("whatsappCommunityGroup", e.target.value)}
-                    className={`${inputCls} font-mono`}
-                    placeholder="https://chat.whatsapp.com/..."
-                  />
-                </div>
-
-                <div className="sm:col-span-2">
-                  <label className={labelCls}>অ্যাকাডেমির প্রাতিষ্ঠানিক ঠিকানা</label>
-                  <input
-                    type="text"
-                    value={val("officeAddress")}
-                    onChange={(e) => handleChange("officeAddress", e.target.value)}
-                    className={inputCls}
-                    placeholder="ঢাকা, বাংলাদেশ"
-                  />
-                </div>
-              </div>
-            </div>
-          )}
-
-          {/* TAB 4: ADMISSION LOCK & NOTIFICATIONS */}
-          {activeTab === "security" && (
-            <div className={panelCls}>
-              <div className="border-b pb-4 border-slate-200 dark:border-slate-800">
-                <h3 className={`text-base font-black flex items-center gap-2 ${isLight ? "text-slate-900" : "text-white"}`}>
-                  <Lock className="w-5 h-5 text-purple-500" /> রেজিস্ট্রেশন নিয়ন্ত্রণ ও ইমেইল নোটিফিকেশন
-                </h3>
-                <p className={`text-xs mt-1 font-medium ${isLight ? "text-slate-500" : "text-slate-400"}`}>
-                  এই সেটিংসগুলো সার্ভারে সরাসরি প্রয়োগ হয় — চেকআউট ও পেমেন্ট ইমেইল এগুলো মেনে চলে
-                </p>
-              </div>
-
-              <div className="space-y-4 text-xs">
-                <div
-                  className={`p-4 rounded-2xl border flex items-center justify-between gap-4 ${
-                    isLight ? "bg-slate-50 border-slate-200" : "bg-slate-950 border-slate-800"
-                  }`}
-                >
-                  <div>
-                    <span className={`font-bold block text-xs ${isLight ? "text-slate-900" : "text-white"}`}>
-                      শিক্ষার্থী রেজিস্ট্রেশন চালু রাখুন (Allow Trainee Registration)
-                    </span>
-                    <p className="text-[11px] text-slate-500 mt-0.5 leading-relaxed">
-                      বন্ধ থাকলে রেজিস্ট্রেশন ফর্ম বন্ধ দেখাবে এবং চেকআউটে সার্ভার নতুন পেমেন্ট শুরু করতে দেবে না (ভর্তি স্ট্যাটাস Closed-এর মতো)।
-                    </p>
-                  </div>
-                  <input
-                    type="checkbox"
-                    checked={settings.registrationOpen !== false}
-                    onChange={(e) => handleChange("registrationOpen", e.target.checked)}
-                    className="w-5 h-5 rounded text-amber-500 focus:ring-amber-400 border-slate-300 cursor-pointer shrink-0"
-                  />
-                </div>
-
-                <div
-                  className={`p-4 rounded-2xl border flex items-center justify-between gap-4 ${
-                    isLight ? "bg-slate-50 border-slate-200" : "bg-slate-950 border-slate-800"
-                  }`}
-                >
-                  <div>
-                    <span className={`font-bold block text-xs ${isLight ? "text-slate-900" : "text-white"}`}>
-                      পেমেন্ট ইমেইল নোটিফিকেশন চালু রাখুন (System Email Alerts)
-                    </span>
-                    <p className="text-[11px] text-slate-500 mt-0.5 leading-relaxed">
-                      চালু থাকলে প্রতিটি পেমেন্ট যাচাইয়ের পর ট্রেইনিকে কনফার্মেশন ইমেইল এবং নিচের অ্যাডমিন ইমেইলে নতুন পেমেন্টের নোটিফিকেশন পাঠানো হয়।
-                    </p>
-                  </div>
-                  <input
-                    type="checkbox"
-                    checked={settings.emailNotificationEnabled !== false}
-                    onChange={(e) => handleChange("emailNotificationEnabled", e.target.checked)}
-                    className="w-5 h-5 rounded text-amber-500 focus:ring-amber-400 border-slate-300 cursor-pointer shrink-0"
-                  />
-                </div>
-
-                <div>
-                  <label className={labelCls}>অ্যাডমিন অ্যালার্ট ইমেইল (নতুন পেমেন্ট বা এনরোলমেন্টের জন্য)</label>
-                  <input
-                    type="email"
-                    value={val("adminNotificationEmail")}
-                    onChange={(e) => handleChange("adminNotificationEmail", e.target.value)}
-                    className={inputCls}
-                    placeholder="admin@example.com"
-                  />
-                  <p className={hintCls}>ইমেইল নোটিফিকেশন চালু থাকলে প্রতিটি যাচাইকৃত পেমেন্টের বিবরণ এই ঠিকানায় যায়। খালি রাখলে অ্যাডমিন ইমেইল পাঠানো হবে না।</p>
-                </div>
-              </div>
-            </div>
-          )}
-
-          {/* TAB 5: THEME & DISPLAY */}
-          {activeTab === "theme" && (
-            <div className={panelCls}>
-              <div className="border-b pb-4 border-slate-200 dark:border-slate-800">
-                <h3 className={`text-base font-black flex items-center gap-2 ${isLight ? "text-slate-900" : "text-white"}`}>
-                  <Sun className="w-5 h-5 text-amber-500" /> অ্যাডমিন থিম পছন্দ (Live Theme Switcher)
-                </h3>
-                <p className={`text-xs mt-1 font-medium ${isLight ? "text-slate-500" : "text-slate-400"}`}>
-                  হাই-কন্ট্রাস্ট এক্সিকিউটিভ লাইট মোড অথবা স্লিক রয়্যাল ডার্ক মোড নির্বাচন করুন। ডিফল্ট থিম সংরক্ষণ করতে &quot;সেটিংস সংরক্ষণ&quot; চাপুন।
-                </p>
-              </div>
-
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-5 pt-2">
-                <button
-                  type="button"
-                  onClick={() => {
-                    setTheme("light");
-                    handleChange("defaultTheme", "light");
-                  }}
-                  className={`p-5 rounded-2xl border text-left flex items-start gap-4 transition-all cursor-pointer ${
-                    theme === "light"
-                      ? "border-amber-500 bg-amber-500/10 shadow-md ring-2 ring-amber-500/20"
-                      : isLight
-                      ? "border-slate-300 bg-white hover:border-slate-400 shadow-xs"
-                      : "border-slate-800 bg-slate-950/60 hover:border-slate-700"
-                  }`}
-                >
-                  <div className="p-3 rounded-2xl bg-amber-500/20 text-amber-600 shrink-0">
-                    <Sun className="w-6 h-6 fill-amber-500" />
-                  </div>
-                  <div>
-                    <div className="font-extrabold text-sm text-slate-900 dark:text-white flex items-center gap-2">
-                      <span>☀️ হাই-কন্ট্রাস্ট লাইট মোড</span>
-                      {theme === "light" && <span className="text-[10px] px-2 py-0.5 rounded-full bg-amber-500 text-slate-950 font-black">সক্রিয়</span>}
-                      {settings.defaultTheme === "light" && (
-                        <span className="text-[10px] px-2 py-0.5 rounded-full border border-amber-500 text-amber-600 font-black">ডিফল্ট</span>
-                      )}
-                    </div>
-                    <p className="text-xs text-slate-600 dark:text-slate-400 mt-1.5 leading-relaxed font-medium">
-                      সফট স্লেট ব্যাকগ্রাউন্ড ও উন্নত কনট্রাস্টের সাদা কার্ড। দিনের আলোতে চোখের জন্য আরামদায়ক ও সর্বোচ্চ স্পষ্ট।
-                    </p>
-                  </div>
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => {
-                    setTheme("dark");
-                    handleChange("defaultTheme", "dark");
-                  }}
-                  className={`p-5 rounded-2xl border text-left flex items-start gap-4 transition-all cursor-pointer ${
-                    theme === "dark"
-                      ? "border-amber-500 bg-amber-500/10 shadow-md ring-2 ring-amber-500/20"
-                      : isLight
-                      ? "border-slate-300 bg-white hover:border-slate-400 shadow-xs"
-                      : "border-slate-800 bg-slate-950/60 hover:border-slate-700"
-                  }`}
-                >
-                  <div className="p-3 rounded-2xl bg-amber-500/20 text-amber-400 shrink-0">
-                    <Moon className="w-6 h-6 fill-amber-400" />
-                  </div>
-                  <div>
-                    <div className="font-extrabold text-sm text-slate-900 dark:text-white flex items-center gap-2">
-                      <span>🌙 স্লিক রয়্যাল ডার্ক মোড</span>
-                      {theme === "dark" && <span className="text-[10px] px-2 py-0.5 rounded-full bg-amber-500 text-slate-950 font-black">সক্রিয়</span>}
-                      {settings.defaultTheme === "dark" && (
-                        <span className="text-[10px] px-2 py-0.5 rounded-full border border-amber-500 text-amber-500 font-black">ডিফল্ট</span>
-                      )}
-                    </div>
-                    <p className="text-xs text-slate-600 dark:text-slate-400 mt-1.5 leading-relaxed font-medium">
-                      গভীর স্লেট ও গোল্ডেন অ্যাকসেন্ট প্যালেট, দীর্ঘ কাজের সময় চোখের চাপ কমাতে আদর্শ।
-                    </p>
-                  </div>
-                </button>
-              </div>
-            </div>
-          )}
-        </fieldset>
-
-        {/* Global Bottom Save Action */}
-        <div className="flex items-center justify-between pt-2">
-          <p className="text-xs text-slate-500 font-medium hidden sm:block">
-            * সমস্ত পরিবর্তন ডাটাবেসে <code className="font-mono text-amber-600">SettingModel</code> এ সংরক্ষিত হবে।
-          </p>
-
-          <button
-            type="submit"
-            disabled={disabled}
-            className="px-6 py-3 rounded-xl bg-gradient-to-r from-amber-500 to-amber-600 hover:from-amber-600 hover:to-amber-700 text-slate-950 font-black text-xs flex items-center gap-2 shadow-lg shadow-amber-500/25 transition-all cursor-pointer disabled:opacity-50 ml-auto"
-          >
-            {saving ? (
+        <form id="settings-form" onSubmit={handleSave} className="min-w-0">
+          <fieldset disabled={!loaded || !canEdit} className="min-w-0 space-y-4 disabled:opacity-60">
+            {activeTab === "pricing" && (
               <>
-                <RefreshCw className="w-4 h-4 animate-spin" /> সংরক্ষণ হচ্ছে...
-              </>
-            ) : (
-              <>
-                <Save className="w-4 h-4" /> সেটিংস সংরক্ষণ করুন
+                <section className="k-card k-pad">
+                  <div className="mb-4 flex items-start justify-between gap-3">
+                    <div>
+                      <h2 className="k-h2">ভর্তি</h2>
+                      <p className="k-sub">হোমপেজ ও পেমেন্ট পেজে সাথে সাথে দেখা যাবে</p>
+                    </div>
+                    <Chip tone={admission.closed ? "r" : "g"}>{admission.label}</Chip>
+                  </div>
+                  <div className="grid gap-3 sm:grid-cols-3" role="radiogroup" aria-label="ভর্তির অবস্থা">
+                    {[
+                      ["open", "চালু", "সবাই আবেদন ও পেমেন্ট করতে পারবেন"],
+                      ["waitlist", "ওয়েটিং লিস্ট", "হোমপেজে ওয়েটিং লিস্টের বার্তা থাকবে"],
+                      ["closed", "বন্ধ", "নতুন পেমেন্ট শুরু করা যাবে না"],
+                    ].map(([value, title, text]) => {
+                      const on = (settings.admissionStatus || "open") === value;
+                      return (
+                        <label key={value} className={`cursor-pointer rounded-[10px] border p-4 ${on ? "border-brand bg-brand-soft ring-1 ring-brand" : "border-line hover:bg-sunk"}`}>
+                          <span className="flex items-center gap-2.5 font-semibold">
+                            <input type="radio" name="admissionStatus" checked={on} onChange={() => handleChange("admissionStatus", value)} className="size-4 accent-brand" /> {title}
+                          </span>
+                          <span className="k-sub mt-1 block">{text}</span>
+                        </label>
+                      );
+                    })}
+                  </div>
+                  <div className="mt-5 grid gap-4 sm:grid-cols-2">
+                    {dateField("enrollmentEndDate", "ভর্তি শেষ হবে", "খালি রাখলে শেষ সময় দেখানো হবে না")}
+                    {dateField("nextEnrollmentStartDate", "পরের ভর্তি শুরু", "না দিলেও চলবে, বাংলাদেশ সময় অনুযায়ী")}
+                  </div>
+                  {invalidOrder && (
+                    <Note tone="r" role="alert" className="mt-4">
+                      পরের ভর্তি শুরুর সময় এখনকার ভর্তি শেষ হওয়ার পরে দিতে হবে।
+                    </Note>
+                  )}
+                  <div className="mt-3 border-t border-line-2 pt-1">{switchRow("registrationOpen", "রেজিস্ট্রেশন ফর্ম চালু", "বন্ধ করলে ফর্ম ও চেকআউট দুটোই বন্ধ থাকবে।")}</div>
+                </section>
+
+                <section className="k-card k-pad">
+                  <h2 className="k-h2 mb-4">কোর্স ফি</h2>
+                  <div className="grid items-start gap-4 sm:grid-cols-2 xl:grid-cols-3">
+                    <FormField label="এখনকার ফি (টাকা)" type="number" min="0" required hint="ব্যাচে আলাদা ফি না থাকলে এটি নেওয়া হবে" {...field("coursePrice")} />
+                    <FormField label="আগের ফি (টাকা)" type="number" min="0" hint="হোমপেজে কাটা দাগ দিয়ে দেখানো হবে" {...field("regularCoursePrice")} />
+                    <div className="rounded-[10px] bg-sunk p-4 sm:col-span-2 xl:col-span-1">
+                      <div className="k-meta">হোমপেজে যেমন দেখাবে</div>
+                      <div className="mt-1.5 flex flex-wrap items-center gap-2.5">
+                        <b className="text-2xl font-bold">{taka(settings.coursePrice)}</b>
+                        {off > 0 && (
+                          <>
+                            <s className="text-ink-3">{taka(settings.regularCoursePrice)}</s>
+                            <Chip tone="g">{bn(off)}% ছাড়</Chip>
+                          </>
+                        )}
+                      </div>
+                    </div>
+                  </div>
+                </section>
+
+                <section className="k-card k-pad">
+                  <h2 className="k-h2 mb-4">ব্যাচ</h2>
+                  <div className="grid gap-4 sm:grid-cols-6">
+                    <FormField label="ব্যাচের নাম" className="sm:col-span-6 xl:col-span-3" placeholder="TOT Batch 014 (September 2026)" {...field("currentBatch")} />
+                    <FormField label="মোট আসন" type="number" min="0" className="sm:col-span-2 xl:col-span-1" {...field("maxSeatsPerBatch")} />
+                    <FormField label="সনদ নম্বরের শুরু" className="sm:col-span-4 xl:col-span-2" placeholder="FJR-TOT-2026" {...field("certificatePrefix")} />
+                    <FormField label="ওরিয়েন্টেশনের তারিখ" className="sm:col-span-3" placeholder="২০ সেপ্টেম্বর ২০২৬" {...field("orientationDate")} />
+                    <FormField label="সময়" className="sm:col-span-3" placeholder="রাত ৮:০০ টা – ৯:৩০ টা" {...field("orientationTime")} />
+                  </div>
+                </section>
               </>
             )}
-          </button>
-        </div>
-      </form>
+
+            {activeTab === "gateway" && (
+              <>
+                <section className="k-card k-pad">
+                  <div className="mb-3 flex items-start justify-between gap-3">
+                    <h2 className="k-h2">SSLCommerz</h2>
+                    <Chip tone={gateway.mode === "live" ? "g" : "a"}>{gateway.mode === "live" ? "লাইভ" : "টেস্ট মোড"}</Chip>
+                  </div>
+                  <Note tone={gateway.configured ? "g" : "r"} icon={gateway.configured ? CircleCheck : CircleAlert} title={gateway.configured ? "গেটওয়ে যুক্ত আছে" : "গেটওয়ে যুক্ত নেই"}>
+                    {gateway.configured ? "অনলাইন পেমেন্ট নিজে থেকেই যাচাই হয় এবং কোর্স চালু হয়ে যায়।" : "সার্ভারের .env ফাইলে SSLCOMMERZ_STORE_ID ও SSLCOMMERZ_STORE_PASSWORD দিন।"}
+                  </Note>
+                  <p className="k-sub mt-3">
+                    স্টোর আইডি ও পাসওয়ার্ড নিরাপত্তার জন্য সার্ভারে থাকে, এখান থেকে বদলানো যায় না। লাইভ বা টেস্ট মোড ঠিক হয় <code>SSLCOMMERZ_IS_LIVE</code> দিয়ে।
+                  </p>
+                  <div className="mt-5 flex flex-wrap items-center justify-between gap-3 border-t border-line-2 pt-4">
+                    <div className="min-w-0">
+                      <div className="font-semibold">IPN লিংক</div>
+                      <code className="break-all text-sm text-ink-2">/api/payment/sslcommerz/ipn</code>
+                    </div>
+                    <Btn size="sm" icon={copiedField === "ipn" ? Check : Copy} onClick={() => handleCopy(`${window.location.origin}/api/payment/sslcommerz/ipn`, "ipn")}>
+                      {copiedField === "ipn" ? "কপি হয়েছে" : "লিংক কপি করুন"}
+                    </Btn>
+                  </div>
+                </section>
+                <section className="k-card k-pad">
+                  <h2 className="k-h2">বিকাশ ও নগদ</h2>
+                  <p className="k-sub mb-4">নিজে টাকা পাঠালে ট্রেইনিরা এই নম্বরগুলো দেখবেন।</p>
+                  <div className="grid gap-4 sm:grid-cols-2">
+                    <FormField label="বিকাশ নম্বর" type="tel" {...field("bkashMerchantNumber")} />
+                    <FormField label="নগদ নম্বর" type="tel" {...field("nagadMerchantNumber")} />
+                  </div>
+                </section>
+              </>
+            )}
+
+            {activeTab === "support" && (
+              <>
+                <section className="k-card k-pad">
+                  <h2 className="k-h2 mb-4">প্রতিষ্ঠান</h2>
+                  <div className="grid gap-4 sm:grid-cols-2">
+                    <FormField label="প্রতিষ্ঠানের নাম" {...field("instituteName")} />
+                    <FormField label="ওয়েবসাইটের শিরোনাম" {...field("siteTitle")} />
+                    <FormField label="ট্যাগলাইন" className="sm:col-span-2" {...field("tagline")} />
+                    <FormField label="ঠিকানা" className="sm:col-span-2" placeholder="ঢাকা, বাংলাদেশ" {...field("officeAddress")} />
+                  </div>
+                </section>
+                <section className="k-card k-pad">
+                  <h2 className="k-h2">যোগাযোগ</h2>
+                  <p className="k-sub mb-4">ওয়েবসাইট ও ট্রেইনি পোর্টালে এগুলোই দেখানো হয়।</p>
+                  <div className="grid gap-4 sm:grid-cols-2">
+                    <FormField label="হেল্পলাইন" type="tel" placeholder="01XXXXXXXXX" {...field("helplinePhone")} />
+                    <FormField label="সাপোর্ট ইমেইল" type="email" placeholder="support@example.com" {...field("supportEmail")} />
+                    <FormField label="WhatsApp চ্যাট লিংক" className="sm:col-span-2" placeholder="https://wa.me/8801XXXXXXXXX" hint="ওয়েবসাইটের WhatsApp বাটন এই লিংকে যাবে" {...field("whatsappSupport")} />
+                    <FormField label="WhatsApp গ্রুপ লিংক" className="sm:col-span-2" placeholder="https://chat.whatsapp.com/…" {...field("whatsappCommunityGroup")} />
+                  </div>
+                </section>
+              </>
+            )}
+
+            {activeTab === "security" && (
+              <section className="k-card k-pad">
+                <h2 className="k-h2">ইমেইল নোটিফিকেশন</h2>
+                {switchRow("emailNotificationEnabled", "পেমেন্টের ইমেইল পাঠান", "পেমেন্ট যাচাই হলে ট্রেইনি নিশ্চিতকরণ ইমেইল পাবেন।")}
+                <div className="border-t border-line-2 pt-4">
+                  <FormField label="অফিসে জানানোর ইমেইল" type="email" placeholder="admin@example.com" hint="প্রতিটি যাচাই হওয়া পেমেন্টের খবর এই ঠিকানায় যাবে।" {...field("adminNotificationEmail")} />
+                </div>
+              </section>
+            )}
+
+            {activeTab === "theme" && (
+              <section className="k-card k-pad">
+                <h2 className="k-h2">থিম</h2>
+                <p className="k-sub mb-4">বাছলেই এই ডিভাইসে বদলে যাবে। সংরক্ষণ করলে এটিই সবার ডিফল্ট হবে।</p>
+                <div className="grid gap-3 sm:grid-cols-2">
+                  {[
+                    ["light", "লাইট", "দিনের আলোয় পড়তে আরাম", Sun],
+                    ["dark", "ডার্ক", "রাতে বা দীর্ঘ সময় কাজের জন্য", Moon],
+                  ].map(([id, title, text, Icon]) => (
+                    <button
+                      key={id}
+                      type="button"
+                      aria-pressed={theme === id}
+                      onClick={() => {
+                        setTheme(id);
+                        handleChange("defaultTheme", id);
+                      }}
+                      className={`flex cursor-pointer items-start gap-3.5 rounded-[10px] border p-4 text-left ${theme === id ? "border-brand bg-brand-soft ring-1 ring-brand" : "border-line hover:bg-sunk"}`}
+                    >
+                      <Icon className="mt-0.5 size-5 shrink-0 text-brand" />
+                      <span className="flex-1">
+                        <span className="block font-semibold">{title}</span>
+                        <span className="k-sub block">{text}</span>
+                      </span>
+                      {savedSettings.defaultTheme === id && <Chip>ডিফল্ট</Chip>}
+                    </button>
+                  ))}
+                </div>
+              </section>
+            )}
+          </fieldset>
+          <SaveBar
+            show={canEdit && loaded && (changes > 0 || notSavedYet)}
+            text={changes > 0 ? `${bn(changes)}টি পরিবর্তন সংরক্ষণ হয়নি` : "ডিফল্ট মান এখনো সংরক্ষণ হয়নি"}
+            saving={saving}
+            form="settings-form"
+            onReset={changes > 0 ? () => setSettings(savedSettings) : null}
+          />
+        </form>
+      </div>
     </div>
   );
 }

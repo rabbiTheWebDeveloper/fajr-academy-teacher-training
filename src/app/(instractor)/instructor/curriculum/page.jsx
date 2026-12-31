@@ -26,10 +26,12 @@ export default async function InstructorCurriculumPage() {
     loadError = DB_ERROR_MESSAGE;
   }
 
+  const now = new Date().getTime();
   return (
     <CurriculumClient
       initialCourses={courses}
       initialCourseId={batchForTrack(profile?.track)}
+      now={now}
       loadError={loadError}
     />
   );

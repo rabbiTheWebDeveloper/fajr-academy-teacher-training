@@ -7,17 +7,15 @@ import {
   DB_ERROR_MESSAGE,
   getInstructorProfile,
   loadPublishedCourses,
-  loadTraineesPage,
+  loadUngraded,
   requireInstructorPage,
 } from "../_shared/server";
-import { BATCHES, batchForTrack } from "../_shared/utils";
+import { batchForTrack } from "../_shared/utils";
 
 export const metadata = {
   title: "ইনস্ট্রাক্টর ড্যাশবোর্ড ও হাব | ফজর একাডেমি TOT",
   description: "ফজর একাডেমি ট্রেনিং অব ট্রেইনার্স (TOT) সিনিয়র ইনস্ট্রাক্টর সেন্ট্রাল কন্ট্রোল প্যানেল।",
 };
-
-const ROSTER_LIMIT = 10;
 
 async function loadNotices() {
   await dbConnect();
@@ -34,17 +32,18 @@ export default async function InstructorPage({ searchParams }) {
   // The batch toggle starts on the instructor's own track.
   const initialBatch = batchForTrack(profile.track);
 
-  const [statsRes, coursesRes, noticesRes, rosterRes] = await Promise.allSettled([
+  const [statsRes, coursesRes, noticesRes, waitingRes] = await Promise.allSettled([
     getInstructorStats(),
     loadPublishedCourses(),
     loadNotices(),
-    loadTraineesPage({ track: BATCHES[initialBatch].apiTrack, limit: ROSTER_LIMIT }),
+    loadUngraded(),
   ]);
 
-  const failed = [statsRes, coursesRes, noticesRes, rosterRes].filter((r) => r.status === "rejected");
+  const failed = [statsRes, coursesRes, noticesRes, waitingRes].filter((r) => r.status === "rejected");
   for (const f of failed) console.error("Instructor dashboard load error:", f.reason?.message || f.reason);
   const loadError = failed.length > 0 || profileError ? DB_ERROR_MESSAGE : null;
 
+  const now = new Date().getTime();
   return (
     <InstructorDashboardClient
       // `isAdmin` only decides who may delete other people's notices — super-admin only.
@@ -53,12 +52,8 @@ export default async function InstructorPage({ searchParams }) {
       initialStats={statsRes.status === "fulfilled" ? toPlain(statsRes.value) : null}
       courses={coursesRes.status === "fulfilled" ? coursesRes.value : []}
       initialNotices={noticesRes.status === "fulfilled" ? noticesRes.value : []}
-      initialRoster={
-        rosterRes.status === "fulfilled"
-          ? { trainees: rosterRes.value.trainees, total: rosterRes.value.total }
-          : null
-      }
-      rosterLimit={ROSTER_LIMIT}
+      initialWaiting={waitingRes.status === "fulfilled" ? waitingRes.value : null}
+      now={now}
       loadError={loadError}
       noAccess={noAccess}
     />

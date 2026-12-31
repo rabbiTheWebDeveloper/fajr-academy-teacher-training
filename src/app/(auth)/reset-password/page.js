@@ -10,7 +10,7 @@ export const metadata = {
 
 export default function ResetPasswordPage() {
   return (
-    <Suspense fallback={<div className="text-amber-400 text-xs font-bold animate-pulse">লোড হচ্ছে...</div>}>
+    <Suspense fallback={<p className="text-ink-2">লোড হচ্ছে…</p>}>
       <ResetPasswordForm />
     </Suspense>
   );

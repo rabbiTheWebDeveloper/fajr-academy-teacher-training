@@ -8,7 +8,7 @@ export const metadata = {
 
 export default function LoginPage() {
   return (
-    <Suspense fallback={<div className="text-amber-400 text-xs font-bold animate-pulse">লোড হচ্ছে...</div>}>
+    <Suspense fallback={<p className="text-ink-2">লোড হচ্ছে…</p>}>
       <LoginForm />
     </Suspense>
   );

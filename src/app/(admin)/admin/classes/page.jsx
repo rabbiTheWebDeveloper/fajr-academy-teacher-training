@@ -103,8 +103,11 @@ export default async function AdminClassesPage() {
     loadError = "ডাটাবেজের সাথে সংযোগ করা যায়নি — ক্লাস শিডিউল লোড হয়নি। কিছুক্ষণ পর আবার চেষ্টা করুন।";
   }
 
+  const now = new Date().getTime();
+
   return (
     <AdminClassesClient
+      now={now}
       initialCourses={courses}
       initialClasses={classes}
       instructors={instructors}

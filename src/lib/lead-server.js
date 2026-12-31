@@ -2,7 +2,7 @@ import mongoose from "mongoose";
 import { PaymentModel } from "@/model/payment-model";
 import { UserModel } from "@/model/user-model";
 import { isObjectId, searchFilter, toPlain } from "@/lib/query-helpers";
-import { LEAD_PAYMENT_STATUSES, LEAD_STATUSES, shapeLeadRow } from "@/lib/lead-helpers";
+import { CLOSED_LEAD_STATUSES, LEAD_GROUPS, LEAD_PAYMENT_STATUSES, LEAD_STATUSES, endOfTodayDhaka, shapeLeadRow } from "@/lib/lead-helpers";
 
 export const LEAD_SAFE_SELECT =
   "-registrationData.passwordHash -registrationData.password -rawResponse -loginIssuedAt";
@@ -238,17 +238,42 @@ export async function queryAdminLeads({
   const page = Math.min(requestedPage, totalPages);
   const skip = (page - 1) * limit;
 
-  const docs =
+  // Call-list order: due today, never contacted, later follow-ups, other open leads, closed ones.
+  const followUp = { $ifNull: ["$leadFollowUpAt", null] };
+  const order =
     totalMatched > 0
-      ? await PaymentModel.find(listMatch)
-          .select(LEAD_SAFE_SELECT)
-          .sort({ createdAt: -1, _id: -1 })
-          .skip(skip)
-          .limit(limit)
-          .lean()
+      ? await PaymentModel.aggregate([
+          { $match: listMatch },
+          {
+            $project: {
+              createdAt: 1,
+              group: {
+                $switch: {
+                  branches: [
+                    { case: { $in: [{ $ifNull: ["$leadStatus", "new"] }, CLOSED_LEAD_STATUSES] }, then: 4 },
+                    { case: { $and: [{ $ne: [followUp, null] }, { $lte: [followUp, endOfTodayDhaka()] }] }, then: 0 },
+                    { case: { $ne: [followUp, null] }, then: 2 },
+                    { case: { $eq: [{ $ifNull: ["$leadStatus", "new"] }, "new"] }, then: 1 },
+                  ],
+                  default: 3,
+                },
+              },
+              followUp,
+            },
+          },
+          { $sort: { group: 1, followUp: 1, createdAt: -1, _id: -1 } },
+          { $skip: skip },
+          { $limit: limit },
+        ])
       : [];
+  const docs = order.length > 0 ? await PaymentModel.find({ _id: { $in: order.map((o) => o._id) } }).select(LEAD_SAFE_SELECT).lean() : [];
+  const docById = new Map(docs.map((doc) => [String(doc._id), doc]));
 
-  const leads = toPlain(docs.map((doc) => shapeLeadRow(doc, { paidEmails })));
+  const leads = toPlain(
+    order
+      .filter((o) => docById.has(String(o._id)))
+      .map((o) => ({ ...shapeLeadRow(docById.get(String(o._id)), { paidEmails }), group: LEAD_GROUPS[o.group] }))
+  );
 
   // Build summary object from aggregation facet
   const facet = facetRes?.[0] || {};

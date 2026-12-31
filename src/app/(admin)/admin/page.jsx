@@ -1,62 +1,65 @@
 import { redirect } from "next/navigation";
 import { dbConnect } from "@/service/mongo";
-import { UserModel } from "@/model/user-model";
-import { RoleModel } from "@/model/role-model";
-import { InstructorModel } from "@/model/instructor-model";
 import { TotModel } from "@/model/tot-model";
+import { CourseModel } from "@/model/course-model";
 import { PaymentModel } from "@/model/payment-model";
 import { EvaluationModel } from "@/model/evaluation-model";
 import { NoticeModel } from "@/model/notice-model";
 import { trackFilter, toPlain } from "@/lib/query-helpers";
 import { hasPermission } from "@/lib/rbac";
-import { getAdminAccess } from "../_shared/server";
+import { withCourseState } from "@/lib/course-state";
+import { dueLeadFilter, getAdminAccess } from "../_shared/server";
 import AdminDashboardClient from "./AdminDashboardClient";
 
 export const metadata = {
-  title: "অ্যাডমিন ড্যাশবোর্ড ওভারভিউ | ফজর একাডেমি",
+  title: "আজকের কাজ | অ্যাডমিন প্যানেল",
   description: "Fajr Academy TOT Enterprise Management Dashboard.",
 };
 
 export const dynamic = "force-dynamic";
 
-const SAFE_USER = "-password -resetPasswordToken -resetPasswordExpires";
 const SAFE_PAYMENT = "-registrationData -rawResponse -loginIssuedAt";
 
 const EMPTY_STATS = {
   totalTrainees: 0,
   paidTrainees: 0,
   pendingTrainees: 0,
-  pendingPayments: 0,
-  totalRevenue: 0,
-  validPayments: 0,
   menTrainees: 0,
   womenTrainees: 0,
-  totalInstructors: 0,
-  totalAdmins: 0,
-  totalRoles: 0,
+  pendingPayments: 0,
+  pendingAmount: 0,
+  oldestPendingAt: null,
+  totalRevenue: 0,
+  validPayments: 0,
+  dueLeads: 0,
+  dueInterested: 0,
   totalEvaluated: 0,
+  averageScore: 0,
   hiredCount: 0,
   certifiedCount: 0,
   inReviewCount: 0,
   retakeCount: 0,
+  inReview: [],
   recentPayments: [],
-  recentUsers: [],
-  recentInstructors: [],
   notices: [],
+  courses: [],
 };
 
 /**
  * Read-only: every number comes from the database, nothing is seeded or estimated.
- * Trainees = TotModel ("tots"), instructors = InstructorModel, admins = UserModel ("users").
  *
- * Role-wise: each group of queries runs only if the signed-in admin may read that module
- * (payments, tots, instructors, evaluations, announcements); the admin/role counts are
- * super-admin only. What a role may not read is never queried, so it never reaches the browser.
+ * Role-wise: each group of queries runs only if the signed-in admin may read that module.
+ * What a role may not read is never queried, so it never reaches the browser.
  */
 async function loadDashboard(access) {
   await dbConnect();
   const can = (module) => hasPermission(access, module, "read");
   const zero = (v) => Promise.resolve(v);
+  const canTots = can("tots");
+  const canPayments = can("payments");
+  const canEvaluations = can("evaluations");
+  const canLeads = can("leads");
+  const canCourses = can("classes") || can("courses");
 
   const [
     totalTrainees,
@@ -64,36 +67,32 @@ async function loadDashboard(access) {
     pendingTrainees,
     menTrainees,
     womenTrainees,
-    recentUsers,
-    totalInstructors,
-    recentInstructors,
-    pendingPayments,
+    pending,
     revenue,
     recentPayments,
-    totalEvaluated,
-    hiredCount,
-    certifiedCount,
-    inReviewCount,
-    retakeCount,
+    dueLeads,
+    dueInterested,
+    evalGroups,
+    inReview,
     notices,
-    totalAdmins,
-    totalRoles,
+    courses,
   ] = await Promise.all([
     // --- TOT trainees ---
-    can("tots") ? TotModel.countDocuments({}) : zero(0),
+    canTots ? TotModel.countDocuments({}) : zero(0),
     // Same definitions as the instructor stats: paid = paid + free, pending = pending + failed.
-    can("tots") ? TotModel.countDocuments({ paymentStatus: { $in: ["paid", "free"] } }) : zero(0),
-    can("tots") ? TotModel.countDocuments({ paymentStatus: { $in: ["pending", "failed"] } }) : zero(0),
-    can("tots") ? TotModel.countDocuments(trackFilter("men")) : zero(0),
-    can("tots") ? TotModel.countDocuments(trackFilter("women")) : zero(0),
-    can("tots") ? TotModel.find({}).sort({ createdAt: -1 }).limit(6).select(SAFE_USER).lean() : zero([]),
-    // --- Instructors ---
-    can("instructors") ? InstructorModel.countDocuments({}) : zero(0),
-    can("instructors") ? InstructorModel.find({}).sort({ createdAt: -1 }).limit(6).select(SAFE_USER).lean() : zero([]),
+    canTots ? TotModel.countDocuments({ paymentStatus: { $in: ["paid", "free"] } }) : zero(0),
+    canTots ? TotModel.countDocuments({ paymentStatus: { $in: ["pending", "failed"] } }) : zero(0),
+    canTots ? TotModel.countDocuments(trackFilter("men")) : zero(0),
+    canTots ? TotModel.countDocuments(trackFilter("women")) : zero(0),
     // --- Payments ---
-    can("payments") ? PaymentModel.countDocuments({ status: "PENDING" }) : zero(0),
+    canPayments
+      ? PaymentModel.aggregate([
+          { $match: { status: "PENDING" } },
+          { $group: { _id: null, count: { $sum: 1 }, total: { $sum: { $ifNull: ["$amount", 0] } }, oldest: { $min: "$createdAt" } } },
+        ])
+      : zero([]),
     // Net verified revenue: VALID payments minus any partial refund already sent.
-    can("payments")
+    canPayments
       ? PaymentModel.aggregate([
           { $match: { status: "VALID" } },
           {
@@ -105,41 +104,76 @@ async function loadDashboard(access) {
           },
         ])
       : zero([]),
-    can("payments") ? PaymentModel.find().sort({ createdAt: -1 }).limit(6).select(SAFE_PAYMENT).lean() : zero([]),
+    canPayments ? PaymentModel.find().sort({ createdAt: -1 }).limit(5).select(SAFE_PAYMENT).lean() : zero([]),
+    // --- Leads whose follow-up is due ---
+    canLeads ? dueLeadFilter().then((f) => PaymentModel.countDocuments(f)) : zero(0),
+    canLeads ? dueLeadFilter().then((f) => PaymentModel.countDocuments({ $and: [f, { leadStatus: "interested" }] })) : zero(0),
     // --- Evaluations ---
-    can("evaluations") ? EvaluationModel.countDocuments() : zero(0),
-    can("evaluations") ? EvaluationModel.countDocuments({ qualificationStatus: "hired" }) : zero(0),
-    can("evaluations") ? EvaluationModel.countDocuments({ qualificationStatus: "certified" }) : zero(0),
-    can("evaluations") ? EvaluationModel.countDocuments({ qualificationStatus: "in-review" }) : zero(0),
-    can("evaluations") ? EvaluationModel.countDocuments({ qualificationStatus: "retake-needed" }) : zero(0),
+    canEvaluations
+      ? EvaluationModel.aggregate([{ $group: { _id: "$qualificationStatus", count: { $sum: 1 }, score: { $sum: { $ifNull: ["$totalScore", 0] } } } }])
+      : zero([]),
+    canEvaluations
+      ? EvaluationModel.find({ qualificationStatus: "in-review" }).sort({ updatedAt: -1 }).limit(2).select("traineeName totalScore").lean()
+      : zero([]),
     // --- Notices ---
     can("announcements") ? NoticeModel.find().sort({ isPinned: -1, createdAt: -1 }).limit(20).lean() : zero([]),
-    // --- Access control (super-admin only) ---
-    access.isSuper ? UserModel.countDocuments({ role: { $in: ["admin", "super-admin"] } }) : zero(0),
-    access.isSuper ? RoleModel.countDocuments({}) : zero(0),
+    // --- Batches for the horizon ---
+    canCourses
+      ? CourseModel.find()
+          .select("courseId name tag track orientationDate orientationTime meetLink instructor publishState isPublished curriculum")
+          .sort({ createdAt: 1 })
+          .lean()
+      : zero([]),
   ]);
+
+  const evalCount = (id) => evalGroups.find((g) => g._id === id)?.count || 0;
+  const totalEvaluated = evalGroups.reduce((n, g) => n + g.count, 0);
 
   return toPlain({
     totalTrainees,
     paidTrainees,
     pendingTrainees,
-    pendingPayments,
-    totalRevenue: revenue[0]?.total || 0,
-    validPayments: revenue[0]?.count || 0,
     menTrainees,
     womenTrainees,
-    totalInstructors,
-    totalAdmins,
-    totalRoles,
+    pendingPayments: pending[0]?.count || 0,
+    pendingAmount: pending[0]?.total || 0,
+    oldestPendingAt: pending[0]?.oldest || null,
+    totalRevenue: revenue[0]?.total || 0,
+    validPayments: revenue[0]?.count || 0,
+    dueLeads,
+    dueInterested,
     totalEvaluated,
-    hiredCount,
-    certifiedCount,
-    inReviewCount,
-    retakeCount,
+    averageScore: totalEvaluated ? evalGroups.reduce((n, g) => n + g.score, 0) / totalEvaluated : 0,
+    hiredCount: evalCount("hired"),
+    certifiedCount: evalCount("certified"),
+    inReviewCount: evalCount("in-review"),
+    retakeCount: evalCount("retake-needed"),
+    inReview,
     recentPayments,
-    recentUsers,
-    recentInstructors,
     notices,
+    courses: courses
+      .map((c) => withCourseState(c))
+      .filter((c) => c.publishState === "published" && (c.curriculum || []).length > 0)
+      .map((c) => ({
+        courseId: c.courseId,
+        name: c.name,
+        orientationDate: c.orientationDate,
+        orientationTime: c.orientationTime,
+        meetLink: c.meetLink,
+        instructor: c.instructor,
+        curriculum: c.curriculum.map((m) => ({
+          _id: m._id,
+          moduleNo: m.moduleNo,
+          sessionBadge: m.sessionBadge,
+          title: m.title,
+          trainerName: m.trainerName,
+          sessionDate: m.sessionDate,
+          sessionTime: m.sessionTime,
+          liveDate: m.liveDate,
+          meetLink: m.meetLink,
+          sessionStatus: m.sessionStatus,
+        })),
+      })),
   });
 }
 
@@ -160,5 +194,8 @@ export default async function AdminDashboardPage({ searchParams }) {
     loadError = "ডাটাবেজের সাথে সংযোগ করা যায়নি — ড্যাশবোর্ডের সংখ্যাগুলো লোড হয়নি। কিছুক্ষণ পর পেজটি রিফ্রেশ করুন।";
   }
 
-  return <AdminDashboardClient stats={stats} loadError={loadError} notice={error === "no_access" ? "no_access" : null} />;
+  // The server clock is passed down so server and browser render the same "আজ" / "৩১ মিনিট আগে".
+  const now = new Date().getTime();
+
+  return <AdminDashboardClient stats={stats} now={now} loadError={loadError} notice={error === "no_access" ? "no_access" : null} />;
 }

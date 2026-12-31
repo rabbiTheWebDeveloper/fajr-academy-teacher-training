@@ -1,32 +1,32 @@
 'use client';
 
-import React, { useState, useMemo, useRef, useEffect } from "react";
+import React, { useState, useMemo } from "react";
 import { useRouter, usePathname, useSearchParams } from "next/navigation";
 import {
-  Search,
-  Plus,
-  Trash2,
-  X,
-  RefreshCw,
-  Undo2,
-  ShieldCheck,
-  RotateCcw,
-  MessageCircle,
+  AlertTriangle,
+  Ban,
+  Check,
+  CreditCard,
   Download,
+  FileDown,
   FileSpreadsheet,
   FileText,
-  Printer,
-  ChevronDown,
-  AlertTriangle,
-  CheckCircle,
-  Clock,
-  XCircle,
-  ListFilter,
   Phone,
-  Copy,
-  Check,
+  Plus,
+  Printer,
+  RefreshCw,
+  RotateCcw,
+  Trash2,
+  Undo2,
 } from "lucide-react";
-import { useAdminTheme } from "../../AdminThemeContext";
+import PageHeader from "@/components/panel/PageHeader";
+import DetailPane from "@/components/panel/DetailPane";
+import Modal from "@/components/panel/Modal";
+import MoreMenu from "@/components/panel/MoreMenu";
+import WhatsAppIcon from "@/components/kit/WhatsAppIcon";
+import { Btn, Chip, Empty, Field, KV, Note, SearchBox, Tabs, Who, bn, taka } from "@/components/kit";
+import { PAYMENT_CHIP, batchName } from "@/lib/batch";
+import { dateTime } from "@/lib/horizon";
 import { useAdminAccess } from "../../AdminAccessContext";
 import {
   AdminToast,
@@ -45,16 +45,7 @@ import { convertBengaliToEnglishNumbers } from "@/lib/phone";
 // Statuses an admin may set (REFUNDED is only reachable through the refund flow).
 const SETTABLE_STATUSES = ["VALID", "PENDING", "FAILED", "CANCELLED", "UNATTEMPTED", "EXPIRED", "INVALID"];
 const ALL_STATUSES = [...SETTABLE_STATUSES, "REFUNDED"];
-const STATUS_LABEL = {
-  VALID: "✓ VALID (যাচাইকৃত)",
-  PENDING: "⏳ PENDING (পেন্ডিং)",
-  FAILED: "✕ FAILED (ব্যর্থ)",
-  CANCELLED: "CANCELLED (বাতিল)",
-  UNATTEMPTED: "UNATTEMPTED (চেষ্টা হয়নি)",
-  EXPIRED: "EXPIRED (মেয়াদোত্তীর্ণ)",
-  INVALID: "INVALID (অবৈধ)",
-  REFUNDED: "↩ REFUNDED (রিফান্ডকৃত)",
-};
+const statusText = (status) => PAYMENT_CHIP[status]?.[0] || status;
 const PURPOSE_LABEL = {
   registration: "নতুন রেজিস্ট্রেশন",
   "course-purchase": "কোর্স ক্রয়",
@@ -93,24 +84,6 @@ export function normalizePhone(input) {
 }
 
 const netAmount = (p) => (Number(p.amount) || 0) - (Number(p.refund?.amount) || 0);
-
-function statusBadgeCls(status, isLight) {
-  if (status === "VALID")
-    return isLight
-      ? "bg-emerald-50 text-emerald-800 border-emerald-300"
-      : "bg-emerald-500/20 text-emerald-300 border-emerald-500/30";
-  if (status === "PENDING" || status === "UNATTEMPTED")
-    return isLight
-      ? "bg-amber-50 text-amber-900 border-amber-300"
-      : "bg-amber-500/20 text-amber-300 border-amber-500/30";
-  if (status === "REFUNDED")
-    return isLight
-      ? "bg-slate-100 text-slate-700 border-slate-300"
-      : "bg-slate-800 text-slate-300 border-slate-700";
-  return isLight
-    ? "bg-rose-50 text-rose-800 border-rose-300"
-    : "bg-rose-500/20 text-rose-300 border-rose-500/30";
-}
 
 const PURPOSE_LABEL_EN = {
   registration: "New Registration",
@@ -264,12 +237,12 @@ export default function AdminPaymentsClient({
   const [payments, setPayments] = useState(initialPayments || []);
   const [loadError, setLoadError] = useState(initialLoadError);
   const [reloading, setReloading] = useState(false);
-  const [search, setSearch] = useState("");
+  const [search, setSearch] = useState(searchParams?.get("q") || "");
+  const [selectedId, setSelectedId] = useState(null);
+  const [paneOpen, setPaneOpen] = useState(false); // phones: the detail sheet is open
   const [purposeFilter, setPurposeFilter] = useState("all");
   const [busyId, setBusyId] = useState(null);
-  const [showExportMenu, setShowExportMenu] = useState(false);
   const [exportingPdf, setExportingPdf] = useState(false);
-  const exportMenuRef = useRef(null);
 
   const updateUrlParams = (updates) => {
     const params = new URLSearchParams(searchParams ? searchParams.toString() : "");
@@ -307,7 +280,6 @@ export default function AdminPaymentsClient({
     updateUrlParams({ tab: activeTab, phone: nextPhoneFilter });
   };
 
-  const { isLight } = useAdminTheme();
   const { can, isSuper } = useAdminAccess();
   const mayCreate = can("payments", "create"); // manual payments
   const mayUpdate = can("payments", "update"); // verify, un-verify, refund, re-validate
@@ -329,17 +301,6 @@ export default function AdminPaymentsClient({
   // Gateway re-validation tool
   const [valId, setValId] = useState("");
   const [validating, setValidating] = useState(false);
-
-  // Close export menu on outside click
-  useEffect(() => {
-    function handleClickOutside(event) {
-      if (exportMenuRef.current && !exportMenuRef.current.contains(event.target)) {
-        setShowExportMenu(false);
-      }
-    }
-    document.addEventListener("mousedown", handleClickOutside);
-    return () => document.removeEventListener("mousedown", handleClickOutside);
-  }, []);
 
   // Compute normalized phone frequency map across all payments
   const phoneCounts = useMemo(() => {
@@ -404,20 +365,20 @@ export default function AdminPaymentsClient({
     const who = p.userName || p.userEmail;
     let text;
     if (nextStatus === "VALID") {
-      text = `${who}-এর ${formatMoney(p.amount, p.currency)} পেমেন্টটি VALID হিসেবে যাচাই করবেন?\n\nট্রেইনির অ্যাকাউন্ট (না থাকলে তৈরি হবে) ও কোর্স এনরোলমেন্ট সক্রিয় হবে।`;
+      text = `${who}-এর ${formatMoney(p.amount, p.currency)} পেমেন্টটি অনুমোদন করবেন?\n\nট্রেইনির অ্যাকাউন্ট ও কোর্স চালু হবে। অ্যাকাউন্ট না থাকলে তৈরি হবে।`;
       if (!p.user) {
-        text += `\n\n⚠ এই ট্রেইনির এখনো কোনো অ্যাকাউন্ট নেই। যাচাইয়ের সময় তৈরি হওয়া অ্যাকাউন্টের পাসওয়ার্ড এখানে দেখানো হবে না।`;
+        text += `\n\nএই ট্রেইনির এখনো কোনো অ্যাকাউন্ট নেই। যাচাইয়ের সময় তৈরি হওয়া অ্যাকাউন্টের পাসওয়ার্ড এখানে দেখানো হবে না।`;
       }
     } else if (p.status === "VALID") {
-      text = `${who}-এর যাচাইকৃত পেমেন্টটি ${nextStatus} করবেন?\n\n⚠ এটি পেমেন্টটি আন-ভেরিফাই করবে: এই পেমেন্ট থেকে পাওয়া কোর্স এনরোলমেন্ট বাতিল হবে এবং অন্য কোনো যাচাইকৃত পেমেন্ট না থাকলে ট্রেইনি আনপেইড হয়ে যাবেন।`;
+      text = `${who}-এর যাচাই হওয়া পেমেন্টটি “${statusText(nextStatus)}” করবেন?\n\nএই পেমেন্ট থেকে পাওয়া কোর্স বন্ধ হবে। অন্য কোনো যাচাই হওয়া পেমেন্ট না থাকলে ট্রেইনির পেমেন্ট আবার বাকি দেখাবে।`;
     } else {
-      text = `পেমেন্ট স্ট্যাটাস ${p.status} থেকে ${nextStatus} করবেন?`;
+      text = `পেমেন্টের অবস্থা “${statusText(p.status)}” থেকে “${statusText(nextStatus)}” করবেন?`;
     }
     if (
       !(await confirm(text, {
         tone: p.status === "VALID" && nextStatus !== "VALID" ? "warning" : "primary",
-        title: nextStatus === "VALID" ? "পেমেন্ট যাচাই করবেন?" : "স্ট্যাটাস পরিবর্তন করবেন?",
-        confirmLabel: nextStatus === "VALID" ? "হ্যাঁ, যাচাই করুন" : "হ্যাঁ, পরিবর্তন করুন",
+        title: nextStatus === "VALID" ? "পেমেন্ট অনুমোদন করবেন?" : "অবস্থা বদলাবেন?",
+        confirmLabel: nextStatus === "VALID" ? "অনুমোদন দিন" : "হ্যাঁ, বদলান",
       }))
     )
       return;
@@ -439,7 +400,7 @@ export default function AdminPaymentsClient({
   const handleDelete = async (p) => {
     const extra =
       p.status === "VALID"
-        ? "\n\n⚠ এটি একটি যাচাইকৃত পেমেন্ট — মুছে ফেললে এই পেমেন্ট থেকে পাওয়া কোর্স এনরোলমেন্ট বাতিল হবে।"
+        ? "\n\nএটি একটি যাচাইকৃত পেমেন্ট — মুছে ফেললে এই পেমেন্ট থেকে পাওয়া কোর্স এনরোলমেন্ট বাতিল হবে।"
         : "";
     if (
       !(await confirm(`TrxID ${p.tranId} পেমেন্ট রেকর্ডটি স্থায়ীভাবে মুছে ফেলবেন?${extra}`, {
@@ -502,7 +463,7 @@ export default function AdminPaymentsClient({
       amount || refundTarget.amount,
       refundTarget.currency
     )} রিফান্ড করবেন?\n\nঅনুরোধটি সরাসরি SSLCommerz গেটওয়েতে যাবে এবং ফেরত নেওয়া যাবে না।${
-      full ? "\n⚠ সম্পূর্ণ রিফান্ড হলে পেমেন্টটি REFUNDED হবে এবং ট্রেইনির কোর্স এনরোলমেন্ট বাতিল হবে।" : ""
+      full ? "\nসম্পূর্ণ রিফান্ড হলে পেমেন্টটি “ফেরত” হবে এবং ট্রেইনির কোর্স এনরোলমেন্ট বাতিল হবে।" : ""
     }`;
     if (!(await confirm(text, { tone: "danger", title: "রিফান্ড করবেন?", confirmLabel: "হ্যাঁ, রিফান্ড করুন" }))) return;
 
@@ -586,16 +547,13 @@ export default function AdminPaymentsClient({
   const validPayments = payments.filter((p) => p.status === "VALID");
 
   const pendingCount = pendingPayments.length;
-  const pendingAmount = pendingPayments.reduce((acc, p) => acc + (Number(p.amount) || 0), 0);
 
   const cancelledCount = cancelledPayments.length;
-  const cancelledAmount = cancelledPayments.reduce((acc, p) => acc + (Number(p.amount) || 0), 0);
 
   const validCount = validPayments.length;
   const totalCollected = validPayments.reduce((acc, p) => acc + netAmount(p), 0);
 
   const allCount = payments.length;
-  const allGrossAmount = payments.reduce((acc, p) => acc + (Number(p.amount) || 0), 0);
 
   const filteredTotalNet = filtered.reduce((acc, p) => acc + netAmount(p), 0);
 
@@ -761,7 +719,6 @@ export default function AdminPaymentsClient({
     link.click();
     document.body.removeChild(link);
     URL.revokeObjectURL(url);
-    setShowExportMenu(false);
     showToast(`${filtered.length} টি পেমেন্ট রেকর্ড Excel (.xls) ফাইলে ডাউনলোড হয়েছে!`);
   };
 
@@ -836,7 +793,6 @@ export default function AdminPaymentsClient({
     link.click();
     document.body.removeChild(link);
     URL.revokeObjectURL(url);
-    setShowExportMenu(false);
     showToast(`${filtered.length} টি পেমেন্ট রেকর্ড CSV ফাইলে ডাউনলোড হয়েছে!`);
   };
 
@@ -848,7 +804,6 @@ export default function AdminPaymentsClient({
     }
 
     setExportingPdf(true);
-    setShowExportMenu(false);
     showToast("PDF ফাইল প্রস্তুত হচ্ছে...", "info");
 
     try {
@@ -1104,1125 +1059,432 @@ export default function AdminPaymentsClient({
 
   // 4. Print / Save as PDF
   const handlePrint = () => {
-    setShowExportMenu(false);
     window.print();
   };
 
-  const darkInput =
-    "w-full px-3.5 py-2.5 rounded-xl bg-slate-900 border border-slate-700 text-white focus:border-[#D4AF37] focus:outline-hidden";
-  const filterSelectCls = `rounded-2xl px-4 py-3 text-xs font-bold border shadow-xs outline-hidden transition-all w-full sm:w-auto cursor-pointer ${
-    isLight
-      ? "bg-white border-slate-300 text-slate-800 focus:border-amber-500"
-      : "bg-slate-900 border-slate-800 text-white focus:border-amber-500"
-  }`;
-  const smallBtn = `px-2.5 py-1.5 max-sm:px-3.5 max-sm:py-2.5 max-sm:rounded-xl rounded-lg text-[11px] font-bold border transition-all cursor-pointer disabled:opacity-50 flex items-center gap-1`;
+  const selected = filtered.find((p) => p._id === selectedId) || filtered[0] || null;
+  const filtering = Boolean(q) || purposeFilter !== "all" || phoneFilter !== "all" || (activeTab === "all" && statusFilter !== "all");
+  const clearFilters = () => {
+    setPurposeFilter("all");
+    setSearch("");
+    updateUrlParams({ tab: activeTab, status: null, phone: "all", q: null });
+  };
+  const setForm = (key) => (e) => setFormData({ ...formData, [key]: e.target.value });
+  const cols = "grid-cols-[minmax(0,1fr)_auto] md:grid-cols-[minmax(0,1.35fr)_minmax(0,1fr)_minmax(0,0.6fr)_auto]";
+  const method = (p) => p.cardType || p.paymentMethod;
 
-  const emptyText = payments.length === 0 ? "কোনো পেমেন্ট রেকর্ড নেই" : "ফিল্টারের সাথে মেলে এমন কোনো পেমেন্ট পাওয়া যায়নি";
-  const subtle = isLight ? "text-slate-500" : "text-slate-400";
-
-  // Cell renderers shared by the desktop table and the phone cards.
-  const payerBlock = (p) => {
+  /** One payment with everything needed to decide, and the decision buttons right under it. */
+  const renderDetail = (p) => {
+    const busy = busyId === p._id;
+    const [label, tone] = PAYMENT_CHIP[p.status] || [p.status, ""];
     const norm = normalizePhone(p.userPhone);
-    const count = norm ? phoneCounts.get(norm) || 0 : 0;
-    const isDup = count > 1;
-
+    const same = norm ? payments.filter((x) => x._id !== p._id && normalizePhone(x.userPhone) === norm) : [];
+    const sameValid = same.filter((x) => x.status === "VALID").length;
+    const canApprove = mayUpdate && p.status !== "VALID" && p.status !== "REFUNDED";
+    const canRefund = mayUpdate && p.status === "VALID" && p.paymentGateway === "sslcommerz" && !p.refund?.refId;
+    const wa = whatsappHref(p.userPhone, `আসসালামু আলাইকুম${p.userName ? `, ${p.userName}` : ""}। ফজর একাডেমির পেমেন্ট (${p.tranId}) সম্পর্কে যোগাযোগ করছি।`);
     return (
       <>
-        <div className={`font-bold wrap-break-word ${isLight ? "text-slate-900" : "text-white"}`}>{p.userName || "—"}</div>
-        <div className={`text-[11px] font-mono break-all ${subtle}`}>{p.userEmail}</div>
-        {p.userPhone ? (
-          <div className="flex flex-wrap items-center gap-1.5 pt-1">
-            <a href={`tel:${p.userPhone}`} title="কল করুন" className={`text-[11px] font-mono font-bold hover:underline ${subtle}`}>
-              {p.userPhone}
-            </a>
+        <div className="flex items-start justify-between gap-3 pr-10 xl:pr-0">
+          <h2 className="k-h2 min-w-0 wrap-break-word">{p.userName || p.userEmail}</h2>
+          <Chip tone={tone}>{label}</Chip>
+        </div>
+        <div className="mt-1.5 text-[2.125rem] font-bold leading-tight">{taka(p.amount, p.currency)}</div>
+        {p.refund?.refId && (
+          <p className="text-sm text-bad">
+            ফেরত {taka(p.refund.amount, p.currency)}
+            {p.refund.status ? `, ${p.refund.status}` : ""}
+          </p>
+        )}
+        <div className="mt-2">
+          <KV k="TrxID">{p.tranId}</KV>
+          <KV k="মাধ্যম">{[method(p), p.paymentGateway === "sslcommerz" ? "SSLCommerz" : p.paymentGateway].filter((v, i, a) => v && a.findIndex((x) => x?.toLowerCase() === v.toLowerCase()) === i).join(", ")}</KV>
+          <KV k="কোর্স">{batchName(p.track || p.courseId)}</KV>
+          <KV k="সময়">{dateTime(p.createdAt)}</KV>
+          <KV k="ধরন">{PURPOSE_LABEL[p.purpose] || p.purpose}</KV>
+          <KV k="ফোন">{p.userPhone}</KV>
+          <KV k="ইমেইল">{p.userEmail}</KV>
+          {p.finalizedAt && <KV k="যাচাই হয়েছে">{dateTime(p.finalizedAt)}</KV>}
+          {p.verifiedBy && <KV k="যাচাই করেছেন">{p.verifiedBy}</KV>}
+          {p.notes && <KV k="নোট">{p.notes}</KV>}
+        </div>
 
-            {/* Duplicate / Unique Number Badge with One-Click Filter */}
-            {isDup ? (
-              <button
-                type="button"
-                onClick={() => {
-                  setSearch(p.userPhone);
-                  handlePhoneFilterChange("all");
-                  showToast(`নম্বর "${p.userPhone}"-এর ${count} টি পেমেন্ট ফিল্টার করা হয়েছে।`);
-                }}
-                title={`⚠ এই নম্বরটি ${count} টি পেমেন্টে ব্যবহৃত হয়েছে। ক্লিক করে সবগুলো দেখুন।`}
-                className="inline-flex items-center gap-0.5 text-[9px] font-extrabold px-1.5 py-0.5 rounded-full bg-amber-500/20 text-amber-400 border border-amber-500/40 hover:bg-amber-500/30 transition-all cursor-pointer"
-              >
-                <AlertTriangle className="w-2.5 h-2.5" /> ডুপ্লিকেট ({count}x)
-              </button>
-            ) : (
-              <span
-                title="এই নম্বরটি কেবল এই একটি পেমেন্টেই ব্যবহৃত হয়েছে"
-                className="inline-flex items-center gap-0.5 text-[9px] font-bold px-1.5 py-0.5 rounded-full bg-emerald-500/10 text-emerald-400 border border-emerald-500/25"
-              >
-                <CheckCircle className="w-2.5 h-2.5" /> ইউনিক
-              </span>
+        {same.length > 0 && (
+          <Note tone="a" icon={AlertTriangle} className="mt-4" title={`একই নম্বরে আরও ${bn(same.length)}টি পেমেন্ট`}>
+            {sameValid > 0 ? `${bn(sameValid)}টি আগেই যাচাই হয়েছে। অনুমোদনের আগে মিলিয়ে নিন।` : "কোনোটিই এখনো যাচাই হয়নি।"}{" "}
+            <button
+              type="button"
+              className="cursor-pointer font-semibold text-brand underline underline-offset-2"
+              onClick={() => {
+                setSearch(p.userPhone);
+                setPurposeFilter("all");
+                updateUrlParams({ tab: "all", status: null, phone: "all" });
+                setPaneOpen(false);
+              }}
+            >
+              সব দেখুন
+            </button>
+          </Note>
+        )}
+
+        {canApprove && (
+          <Btn v="p" size="lg" icon={Check} className="mt-4 w-full" disabled={busy} onClick={() => handleUpdateStatus(p, "VALID")}>
+            {busy ? "হচ্ছে…" : "অনুমোদন দিয়ে কোর্স চালু করুন"}
+          </Btn>
+        )}
+        <div className={`grid grid-cols-2 gap-2.5 ${canApprove ? "mt-2.5" : "mt-4"}`}>
+          {wa ? (
+            <Btn icon={WhatsAppIcon} href={wa} external>
+              WhatsApp
+            </Btn>
+          ) : (
+            <span />
+          )}
+          {canApprove && p.status !== "CANCELLED" ? (
+            <Btn v="d" icon={Ban} disabled={busy} onClick={() => handleUpdateStatus(p, "CANCELLED")}>
+              বাতিল করুন
+            </Btn>
+          ) : (
+            p.userPhone && (
+              <Btn icon={Phone} href={`tel:${p.userPhone}`}>
+                কল করুন
+              </Btn>
+            )
+          )}
+        </div>
+        {canApprove && <p className="k-hint mt-3">অনুমোদনের পর ট্রেইনি লগইন করে কোর্স দেখতে পারবেন।</p>}
+
+        {(mayUpdate || isSuper) && (
+          <div className="mt-4 border-t border-line-2 pt-3">
+            {mayUpdate && p.status !== "REFUNDED" && (
+              <Field label="অবস্থা বদলান" className="mb-2">
+                <select value={p.status} disabled={busy} onChange={(e) => handleUpdateStatus(p, e.target.value)} className="k-inp">
+                  {!SETTABLE_STATUSES.includes(p.status) && <option value={p.status}>{label}</option>}
+                  {SETTABLE_STATUSES.map((st) => (
+                    <option key={st} value={st}>
+                      {statusText(st)}
+                    </option>
+                  ))}
+                </select>
+              </Field>
             )}
-
-            {whatsappHref(p.userPhone) && (
-              <a
-                href={whatsappHref(
-                  p.userPhone,
-                  `আসসালামু আলাইকুম${p.userName ? `, ${p.userName}` : ""}। ফজর একাডেমির পেমেন্ট (${p.tranId}) সম্পর্কে যোগাযোগ করছি।`
-                )}
-                target="_blank"
-                rel="noopener noreferrer"
-                title="WhatsApp-এ মেসেজ করুন"
-                aria-label={`${p.userName || p.userPhone}-কে WhatsApp-এ মেসেজ করুন`}
-                className={`inline-flex items-center gap-1 text-[10px] font-extrabold px-2 py-0.5 rounded-full border transition-colors ${
-                  isLight
-                    ? "bg-emerald-50 text-emerald-800 border-emerald-300 hover:bg-emerald-100"
-                    : "bg-emerald-500/15 text-emerald-300 border-emerald-500/30 hover:bg-emerald-500/25"
-                }`}
-              >
-                <MessageCircle className="w-3 h-3" /> WhatsApp
-              </a>
+            {mayUpdate && p.status === "VALID" && (
+              <button type="button" className="k-act" disabled={busy} onClick={() => handleUpdateStatus(p, "PENDING")}>
+                <Undo2 /> যাচাই তুলে নিন
+              </button>
+            )}
+            {canRefund && (
+              <button type="button" className="k-act" disabled={busy} onClick={() => openRefund(p)}>
+                <RotateCcw /> টাকা ফেরত দিন
+              </button>
+            )}
+            {p.refund?.refId && (
+              <button type="button" className="k-act" disabled={busy} title={`Refund ref: ${p.refund.refId}`} onClick={() => handleRefundStatus(p)}>
+                <RefreshCw className={busy ? "animate-spin" : ""} /> ফেরতের খবর নিন
+              </button>
+            )}
+            {isSuper && (
+              <button type="button" className="k-act d" disabled={busy} onClick={() => handleDelete(p)}>
+                <Trash2 /> রেকর্ড মুছে ফেলুন
+              </button>
             )}
           </div>
-        ) : (
-          <span className="text-[10px] text-slate-500 italic block pt-0.5">ফোন নম্বর নেই</span>
         )}
       </>
     );
   };
 
-  const txBlock = (p) => (
-    <>
-      <span className={`font-mono font-bold block break-all ${isLight ? "text-amber-700" : "text-[#D4AF37]"}`}>{p.tranId}</span>
-      <div className="flex flex-wrap items-center gap-1">
-        <span
-          className={`text-[10px] font-bold px-2 py-0.5 rounded-full border ${
-            isLight ? "bg-indigo-50 text-indigo-800 border-indigo-200" : "bg-indigo-500/15 text-indigo-300 border-indigo-500/30"
-          }`}
-        >
-          {PURPOSE_LABEL[p.purpose] || p.purpose || "—"}
-        </span>
-        <span className={`text-[10px] font-mono font-bold ${isLight ? "text-slate-600" : "text-slate-400"}`}>
-          {p.courseId || "—"} • {trackLabel(p.track)}
-        </span>
-      </div>
-      {p.notes && (
-        <div className="text-[10px] italic max-w-[220px] truncate text-slate-500" title={p.notes}>
-          {p.notes}
-        </div>
-      )}
-    </>
-  );
-
-  const methodBlock = (p) => (
-    <>
-      <span
-        className={`text-[11px] font-bold px-2 py-0.5 rounded-full border ${
-          isLight ? "bg-slate-100 text-slate-700 border-slate-300" : "bg-slate-800 text-slate-300 border-slate-700"
-        }`}
-      >
-        {p.cardType || p.paymentMethod || "—"}
-      </span>
-      <div className="text-[10px] font-mono mt-1 text-slate-500">{p.paymentGateway || "—"}</div>
-    </>
-  );
-
-  const amountBlock = (p) => (
-    <>
-      <div className={`font-bold font-mono text-sm ${isLight ? "text-emerald-700" : "text-emerald-400"}`}>
-        {formatMoney(p.amount, p.currency)}
-      </div>
-      {p.refund?.refId && (
-        <div className={`text-[10px] font-bold mt-0.5 ${isLight ? "text-rose-700" : "text-rose-400"}`}>
-          রিফান্ড {formatMoney(p.refund.amount, p.currency)} • {p.refund.status || "—"}
-        </div>
-      )}
-    </>
-  );
-
-  const dateBlock = (p) => (
-    <>
-      <div>{formatDate(p.createdAt, true)}</div>
-      {p.finalizedAt && <div className="text-[10px] mt-0.5">যাচাই: {formatDate(p.finalizedAt, true)}</div>}
-    </>
-  );
-
-  const statusBlock = (p, busy) => (
-    <>
-      <span className={`inline-block text-[10px] font-extrabold px-2.5 py-1 rounded-full border ${statusBadgeCls(p.status, isLight)}`}>
-        {p.status}
-      </span>
-      {p.verifiedBy && (
-        <div className="text-[10px] font-mono max-w-[180px] truncate text-slate-500" title={p.verifiedBy}>
-          যাচাইকারী: {p.verifiedBy}
-        </div>
-      )}
-      {p.status !== "REFUNDED" && mayUpdate && (
-        <select
-          value=""
-          disabled={busy}
-          onChange={(e) => handleUpdateStatus(p, e.target.value)}
-          aria-label={`${p.tranId}-এর স্ট্যাটাস পরিবর্তন`}
-          className={`block w-full sm:w-auto border rounded-lg px-2 py-1 text-[10px] font-bold cursor-pointer outline-hidden disabled:opacity-50 ${
-            isLight ? "bg-white border-slate-300 text-slate-700" : "bg-slate-950 border-slate-800 text-slate-300"
-          }`}
-        >
-          <option value="">স্ট্যাটাস পরিবর্তন…</option>
-          {SETTABLE_STATUSES.filter((st) => st !== p.status).map((st) => (
-            <option key={st} value={st}>
-              {STATUS_LABEL[st]}
-            </option>
-          ))}
-        </select>
-      )}
-    </>
-  );
-
-  const actionButtons = (p, busy) => {
-    const canRefund = mayUpdate && p.status === "VALID" && p.paymentGateway === "sslcommerz" && !p.refund?.refId;
-    return (
-      <div className="flex items-center justify-end gap-1.5 flex-wrap">
-        {mayUpdate && p.status !== "VALID" && p.status !== "REFUNDED" && (
-          <button
-            onClick={() => handleUpdateStatus(p, "VALID")}
-            disabled={busy}
-            className="px-3 py-1.5 max-sm:px-4 max-sm:py-2.5 max-sm:rounded-xl rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-bold transition-all shadow-sm cursor-pointer disabled:opacity-50"
-          >
-            ✓ অনুমোদন দিন
-          </button>
-        )}
-        {mayUpdate && p.status === "VALID" && (
-          <button
-            onClick={() => handleUpdateStatus(p, "PENDING")}
-            disabled={busy}
-            title="আন-ভেরিফাই: এনরোলমেন্ট বাতিল হবে"
-            className={`${smallBtn} ${
-              isLight
-                ? "bg-slate-100 hover:bg-slate-200 text-slate-700 border-slate-300"
-                : "bg-slate-800 hover:bg-slate-700 text-slate-300 border-slate-700"
-            }`}
-          >
-            <Undo2 className="w-3 h-3" /> আন-ভেরিফাই
-          </button>
-        )}
-        {canRefund && (
-          <button
-            onClick={() => openRefund(p)}
-            disabled={busy}
-            className={`${smallBtn} ${
-              isLight
-                ? "bg-rose-50 hover:bg-rose-100 text-rose-800 border-rose-300"
-                : "bg-rose-500/15 hover:bg-rose-500/25 text-rose-300 border-rose-500/30"
-            }`}
-          >
-            <RotateCcw className="w-3 h-3" /> রিফান্ড
-          </button>
-        )}
-        {p.refund?.refId && (
-          <button
-            onClick={() => handleRefundStatus(p)}
-            disabled={busy}
-            title={`Refund ref: ${p.refund.refId}`}
-            className={`${smallBtn} ${
-              isLight
-                ? "bg-white hover:bg-slate-100 text-slate-700 border-slate-300"
-                : "bg-slate-900 hover:bg-slate-800 text-slate-300 border-slate-700"
-            }`}
-          >
-            <RefreshCw className={`w-3 h-3 ${busy ? "animate-spin" : ""}`} /> রিফান্ড স্ট্যাটাস
-          </button>
-        )}
-        {isSuper && (
-          <button
-            onClick={() => handleDelete(p)}
-            disabled={busy}
-            className="p-1.5 max-sm:p-2.5 max-sm:rounded-xl rounded-lg bg-rose-500/15 hover:bg-rose-500/30 text-rose-500 transition-colors cursor-pointer disabled:opacity-50"
-            title="রেকর্ড মুছুন"
-            aria-label="রেকর্ড মুছুন"
-          >
-            <Trash2 className="w-3.5 h-3.5" />
-          </button>
-        )}
-      </div>
-    );
-  };
-
   return (
-    <div className="space-y-6">
+    <div aria-busy={reloading}>
       {confirmDialog}
       <AdminToast toast={toast} onClose={hideToast} />
-      <DbErrorBanner message={loadError} isLight={isLight} onRetry={() => reload()} retrying={reloading} />
 
-      {/* Top Header */}
-      <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
-        <div>
-          <h1 className={`text-xl sm:text-2xl font-black tracking-tight ${isLight ? "text-slate-900" : "text-white"}`}>
-            পেমেন্ট ভেরিফিকেশন ও ট্রানজেকশন লেজার
-          </h1>
-          <p className={`text-xs mt-1 font-medium ${isLight ? "text-slate-600" : "text-slate-400"}`}>
-            SSLCommerz ও ম্যানুয়াল বিকাশ/নগদ পেমেন্ট অডিট • {validPayments.length} টি যাচাইকৃত • {pendingCount} টি পেন্ডিং •{" "}
-            <span className="text-amber-400 font-bold">{distinctDuplicatePhonesCount} টি ডুপ্লিকেট নম্বর গ্রুপ</span>
-          </p>
-        </div>
-
-        <div className="flex flex-wrap items-center gap-2 sm:gap-3 w-full sm:w-auto">
-          {/* Revenue Badge */}
-          <div
-            className={`w-full sm:w-auto justify-between px-4 py-2.5 rounded-2xl flex items-center gap-3 border shadow-xs transition-all ${
-              isLight ? "bg-emerald-50/90 border-emerald-200 text-emerald-950" : "bg-slate-900 border-slate-800 text-white shadow-xl"
-            }`}
-            title="VALID পেমেন্টের মোট পরিমাণ (আংশিক রিফান্ড বাদে)"
-          >
-            <span className={`text-xs font-bold ${isLight ? "text-emerald-800" : "text-slate-400"}`}>মোট রেভিনিউ:</span>
-            <span className={`text-lg font-black font-mono ${isLight ? "text-emerald-700" : "text-emerald-400"}`}>
-              ৳ {totalCollected.toLocaleString("en-US")} BDT
-            </span>
-          </div>
-
-          {/* Reload Button */}
-          <button
-            type="button"
-            onClick={() => reload()}
-            disabled={reloading}
-            title="ডাটাবেজ থেকে আবার লোড করুন"
-            className={`flex-1 sm:flex-none justify-center px-3 py-2.5 rounded-2xl border text-xs font-bold flex items-center gap-1.5 cursor-pointer disabled:opacity-60 ${
-              isLight
-                ? "bg-white border-slate-300 text-slate-800 hover:bg-slate-50"
-                : "bg-slate-900 border-slate-800 text-slate-200 hover:bg-slate-800"
-            }`}
-          >
-            <RefreshCw className={`w-4 h-4 ${reloading ? "animate-spin" : ""}`} /> রিফ্রেশ
-          </button>
-
-          {/* Export Dropdown Menu */}
-          <div className="relative flex-1 sm:flex-none" ref={exportMenuRef}>
-            <button
-              type="button"
-              onClick={() => setShowExportMenu(!showExportMenu)}
-              disabled={exportingPdf}
-              className={`w-full sm:w-auto justify-center px-4 py-2.5 rounded-2xl border text-xs font-bold flex items-center gap-2 cursor-pointer shadow-md transition-all ${
-                isLight
-                  ? "bg-white border-amber-300 text-amber-900 hover:bg-amber-50"
-                  : "bg-slate-900 border-amber-500/40 text-amber-400 hover:bg-slate-800"
-              }`}
-            >
-              <Download className="w-4 h-4 text-amber-500" />
-              <span>এক্সপোর্ট ({filtered.length})</span>
-              <ChevronDown className={`w-3.5 h-3.5 transition-transform ${showExportMenu ? "rotate-180" : ""}`} />
-            </button>
-
-            {showExportMenu && (
-              <div
-                className={`absolute right-0 mt-2 w-56 rounded-2xl border shadow-2xl p-2 z-50 animate-fadeIn ${
-                  isLight ? "bg-white border-slate-200 text-slate-900" : "bg-slate-900 border-slate-800 text-slate-100"
-                }`}
+      <div className="print:hidden">
+        <PageHeader
+          title="পেমেন্ট"
+          sub={`যাচাই হওয়া মোট ফি ${taka(totalCollected)}`}
+          actions={
+            <>
+              <Btn icon={RefreshCw} spin={reloading} onClick={() => reload()} disabled={reloading} aria-label="তালিকা আবার লোড করুন" title="তালিকা আবার লোড করুন" className="ic max-sm:!flex-none" />
+              <MoreMenu
+                items={[
+                  { icon: FileSpreadsheet, label: "Excel ফাইল", onSelect: handleExportExcel },
+                  { icon: FileText, label: "CSV ফাইল", onSelect: handleExportCSV },
+                  { icon: FileDown, label: "PDF রিপোর্ট", onSelect: handleExportPDF },
+                  { icon: Printer, label: "প্রিন্ট করুন", onSelect: handlePrint },
+                ]}
               >
-                <div className="px-3 py-1.5 text-[10px] font-black uppercase tracking-wider text-slate-400 border-b border-slate-700/40 mb-1">
-                  ফিল্টারকৃত ডাটা এক্সপোর্ট
-                </div>
-
-                {/* Excel Option */}
-                <button
-                  type="button"
-                  onClick={handleExportExcel}
-                  className={`w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-xs font-bold text-left transition-colors cursor-pointer ${
-                    isLight ? "hover:bg-emerald-50 text-emerald-800" : "hover:bg-emerald-950/40 text-emerald-300"
-                  }`}
-                >
-                  <FileSpreadsheet className="w-4 h-4 text-emerald-500 shrink-0" />
-                  <div>
-                    <div>Excel (.xls) স্প্রেডশিট</div>
-                    <div className="text-[10px] font-normal text-slate-400">রঙিন ফরম্যাট ও মোট হিসাব</div>
-                  </div>
+                <button type="button" className="k-btn" disabled={exportingPdf} title={`তালিকার ${filtered.length}টি রেকর্ড নামান`}>
+                  <Download /> {exportingPdf ? "তৈরি হচ্ছে…" : "এক্সপোর্ট"}
                 </button>
-
-                {/* CSV Option */}
-                <button
-                  type="button"
-                  onClick={handleExportCSV}
-                  className={`w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-xs font-bold text-left transition-colors cursor-pointer ${
-                    isLight ? "hover:bg-blue-50 text-blue-800" : "hover:bg-blue-950/40 text-blue-300"
-                  }`}
-                >
-                  <FileText className="w-4 h-4 text-blue-500 shrink-0" />
-                  <div>
-                    <div>CSV (.csv) ফাইল</div>
-                    <div className="text-[10px] font-normal text-slate-400">Google Sheets ও Excel রেডি</div>
-                  </div>
-                </button>
-
-                {/* PDF Option */}
-                <button
-                  type="button"
-                  onClick={handleExportPDF}
-                  className={`w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-xs font-bold text-left transition-colors cursor-pointer ${
-                    isLight ? "hover:bg-rose-50 text-rose-800" : "hover:bg-rose-950/40 text-rose-300"
-                  }`}
-                >
-                  <Download className="w-4 h-4 text-rose-500 shrink-0" />
-                  <div>
-                    <div>PDF (.pdf) ডাউনলোড</div>
-                    <div className="text-[10px] font-normal text-slate-400">লেজার অডিট রিপোর্ট</div>
-                  </div>
-                </button>
-
-                {/* Print Option */}
-                <button
-                  type="button"
-                  onClick={handlePrint}
-                  className={`w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-xs font-bold text-left transition-colors cursor-pointer ${
-                    isLight ? "hover:bg-amber-50 text-amber-800" : "hover:bg-amber-950/40 text-amber-300"
-                  }`}
-                >
-                  <Printer className="w-4 h-4 text-amber-500 shrink-0" />
-                  <div>
-                    <div>প্রিন্ট / সেভ অ্যাজ PDF</div>
-                    <div className="text-[10px] font-normal text-slate-400">ব্রাউজার প্রিন্ট প্রিভিউ</div>
-                  </div>
-                </button>
-              </div>
-            )}
-          </div>
-
-          {/* Add Manual Payment Button */}
-          {mayCreate && (
-            <button
-              onClick={() => setShowAddModal(true)}
-              className="flex-1 sm:flex-none justify-center inline-flex items-center gap-1.5 px-4 py-2.5 rounded-2xl bg-gradient-to-r from-[#D4AF37] to-[#C59B27] text-[#051329] font-bold text-xs shadow-lg hover:shadow-[#D4AF37]/25 transition-all hover:scale-105 active:scale-95 cursor-pointer"
-            >
-              <Plus className="w-4 h-4" /> ম্যানুয়াল পেমেন্ট
-            </button>
-          )}
-        </div>
-      </div>
-
-      {/* 4-Tab Navigation Bar with URL Router Search Params (?tab=pending | cancelled | valid | all) */}
-      <div
-        role="tablist"
-        aria-label="পেমেন্ট স্ট্যাটাস ট্যাব"
-        className={`grid grid-cols-2 lg:grid-cols-4 gap-2.5 p-2 rounded-3xl border ${
-          isLight ? "bg-slate-100/90 border-slate-200/90" : "bg-slate-900/90 border-slate-800"
-        }`}
-      >
-        {/* Tab 1: Pending Payment */}
-        <button
-          type="button"
-          role="tab"
-          aria-selected={activeTab === "pending"}
-          onClick={() => handleTabChange("pending")}
-          className={`flex items-center justify-between gap-2.5 p-3.5 rounded-2xl border text-left transition-all cursor-pointer ${
-            activeTab === "pending"
-              ? isLight
-                ? "bg-amber-500 text-white border-amber-600 shadow-lg shadow-amber-500/25"
-                : "bg-gradient-to-br from-amber-500/25 to-amber-600/10 text-amber-300 border-amber-500/60 shadow-lg shadow-amber-500/10"
-              : isLight
-              ? "bg-white hover:bg-amber-50/60 text-slate-700 border-slate-200/80"
-              : "bg-slate-950/60 hover:bg-slate-800/70 text-slate-300 border-slate-800/80"
-          }`}
-        >
-          <div className="flex items-center gap-2.5 min-w-0">
-            <div
-              className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 ${
-                activeTab === "pending"
-                  ? isLight
-                    ? "bg-white/20 text-white"
-                    : "bg-amber-500/25 text-amber-300"
-                  : isLight
-                  ? "bg-amber-100 text-amber-700"
-                  : "bg-amber-500/10 text-amber-400"
-              }`}
-            >
-              <Clock className="w-4 h-4" />
-            </div>
-            <div className="min-w-0">
-              <div className="text-xs sm:text-sm font-black truncate">পেন্ডিং পেমেন্ট</div>
-              <div
-                className={`text-[10px] font-mono font-bold truncate ${
-                  activeTab === "pending" ? (isLight ? "text-amber-50" : "text-amber-300/80") : "text-slate-400"
-                }`}
-              >
-                Pending • ৳ {pendingAmount.toLocaleString("en-US")}
-              </div>
-            </div>
-          </div>
-          <span
-            className={`px-2.5 py-1 rounded-full text-xs font-black font-mono shrink-0 ${
-              activeTab === "pending"
-                ? isLight
-                  ? "bg-white text-amber-700"
-                  : "bg-amber-500 text-slate-950"
-                : isLight
-                ? "bg-amber-100 text-amber-800"
-                : "bg-amber-500/15 text-amber-300"
-            }`}
-          >
-            {pendingCount}
-          </span>
-        </button>
-
-        {/* Tab 2: Cancel Payment */}
-        <button
-          type="button"
-          role="tab"
-          aria-selected={activeTab === "cancelled"}
-          onClick={() => handleTabChange("cancelled")}
-          className={`flex items-center justify-between gap-2.5 p-3.5 rounded-2xl border text-left transition-all cursor-pointer ${
-            activeTab === "cancelled"
-              ? isLight
-                ? "bg-rose-600 text-white border-rose-700 shadow-lg shadow-rose-600/25"
-                : "bg-gradient-to-br from-rose-500/25 to-rose-600/10 text-rose-300 border-rose-500/60 shadow-lg shadow-rose-500/10"
-              : isLight
-              ? "bg-white hover:bg-rose-50/60 text-slate-700 border-slate-200/80"
-              : "bg-slate-950/60 hover:bg-slate-800/70 text-slate-300 border-slate-800/80"
-          }`}
-        >
-          <div className="flex items-center gap-2.5 min-w-0">
-            <div
-              className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 ${
-                activeTab === "cancelled"
-                  ? isLight
-                    ? "bg-white/20 text-white"
-                    : "bg-rose-500/25 text-rose-300"
-                  : isLight
-                  ? "bg-rose-100 text-rose-700"
-                  : "bg-rose-500/10 text-rose-400"
-              }`}
-            >
-              <XCircle className="w-4 h-4" />
-            </div>
-            <div className="min-w-0">
-              <div className="text-xs sm:text-sm font-black truncate">বাতিল পেমেন্ট</div>
-              <div
-                className={`text-[10px] font-mono font-bold truncate ${
-                  activeTab === "cancelled" ? (isLight ? "text-rose-50" : "text-rose-300/80") : "text-slate-400"
-                }`}
-              >
-                Cancel • ৳ {cancelledAmount.toLocaleString("en-US")}
-              </div>
-            </div>
-          </div>
-          <span
-            className={`px-2.5 py-1 rounded-full text-xs font-black font-mono shrink-0 ${
-              activeTab === "cancelled"
-                ? isLight
-                  ? "bg-white text-rose-700"
-                  : "bg-rose-500 text-white"
-                : isLight
-                ? "bg-rose-100 text-rose-800"
-                : "bg-rose-500/15 text-rose-300"
-            }`}
-          >
-            {cancelledCount}
-          </span>
-        </button>
-
-        {/* Tab 3: Valid Payment */}
-        <button
-          type="button"
-          role="tab"
-          aria-selected={activeTab === "valid"}
-          onClick={() => handleTabChange("valid")}
-          className={`flex items-center justify-between gap-2.5 p-3.5 rounded-2xl border text-left transition-all cursor-pointer ${
-            activeTab === "valid"
-              ? isLight
-                ? "bg-emerald-600 text-white border-emerald-700 shadow-lg shadow-emerald-600/25"
-                : "bg-gradient-to-br from-emerald-500/25 to-emerald-600/10 text-emerald-300 border-emerald-500/60 shadow-lg shadow-emerald-500/10"
-              : isLight
-              ? "bg-white hover:bg-emerald-50/60 text-slate-700 border-slate-200/80"
-              : "bg-slate-950/60 hover:bg-slate-800/70 text-slate-300 border-slate-800/80"
-          }`}
-        >
-          <div className="flex items-center gap-2.5 min-w-0">
-            <div
-              className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 ${
-                activeTab === "valid"
-                  ? isLight
-                    ? "bg-white/20 text-white"
-                    : "bg-emerald-500/25 text-emerald-300"
-                  : isLight
-                  ? "bg-emerald-100 text-emerald-700"
-                  : "bg-emerald-500/10 text-emerald-400"
-              }`}
-            >
-              <CheckCircle className="w-4 h-4" />
-            </div>
-            <div className="min-w-0">
-              <div className="text-xs sm:text-sm font-black truncate">ভ্যালিড পেমেন্ট</div>
-              <div
-                className={`text-[10px] font-mono font-bold truncate ${
-                  activeTab === "valid" ? (isLight ? "text-emerald-50" : "text-emerald-300/80") : "text-slate-400"
-                }`}
-              >
-                Valid • ৳ {totalCollected.toLocaleString("en-US")}
-              </div>
-            </div>
-          </div>
-          <span
-            className={`px-2.5 py-1 rounded-full text-xs font-black font-mono shrink-0 ${
-              activeTab === "valid"
-                ? isLight
-                  ? "bg-white text-emerald-700"
-                  : "bg-emerald-500 text-slate-950"
-                : isLight
-                ? "bg-emerald-100 text-emerald-800"
-                : "bg-emerald-500/15 text-emerald-300"
-            }`}
-          >
-            {validCount}
-          </span>
-        </button>
-
-        {/* Tab 4 (Last Part): All Payment List */}
-        <button
-          type="button"
-          role="tab"
-          aria-selected={activeTab === "all"}
-          onClick={() => handleTabChange("all")}
-          className={`flex items-center justify-between gap-2.5 p-3.5 rounded-2xl border text-left transition-all cursor-pointer ${
-            activeTab === "all"
-              ? isLight
-                ? "bg-slate-900 text-white border-slate-900 shadow-lg"
-                : "bg-gradient-to-br from-[#D4AF37]/25 to-[#C59B27]/10 text-[#D4AF37] border-[#D4AF37]/60 shadow-lg shadow-[#D4AF37]/10"
-              : isLight
-              ? "bg-white hover:bg-slate-50 text-slate-700 border-slate-200/80"
-              : "bg-slate-950/60 hover:bg-slate-800/70 text-slate-300 border-slate-800/80"
-          }`}
-        >
-          <div className="flex items-center gap-2.5 min-w-0">
-            <div
-              className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 ${
-                activeTab === "all"
-                  ? isLight
-                    ? "bg-white/20 text-white"
-                    : "bg-[#D4AF37]/25 text-[#D4AF37]"
-                  : isLight
-                  ? "bg-slate-100 text-slate-700"
-                  : "bg-slate-800 text-slate-300"
-              }`}
-            >
-              <ListFilter className="w-4 h-4" />
-            </div>
-            <div className="min-w-0">
-              <div className="text-xs sm:text-sm font-black truncate">সকল পেমেন্ট তালিকা</div>
-              <div
-                className={`text-[10px] font-mono font-bold truncate ${
-                  activeTab === "all" ? (isLight ? "text-slate-200" : "text-[#D4AF37]/80") : "text-slate-400"
-                }`}
-              >
-                All List • ৳ {allGrossAmount.toLocaleString("en-US")}
-              </div>
-            </div>
-          </div>
-          <span
-            className={`px-2.5 py-1 rounded-full text-xs font-black font-mono shrink-0 ${
-              activeTab === "all"
-                ? isLight
-                  ? "bg-white text-slate-900"
-                  : "bg-[#D4AF37] text-[#051329]"
-                : isLight
-                ? "bg-slate-200 text-slate-800"
-                : "bg-slate-800 text-slate-300"
-            }`}
-          >
-            {allCount}
-          </span>
-        </button>
-      </div>
-
-      {/* Search & Filters */}
-      <div className="grid grid-cols-2 gap-2 sm:flex sm:flex-row sm:items-center sm:gap-3">
-        {/* Search Field */}
-        <div className="relative flex-1 w-full col-span-2">
-          <input
-            type="text"
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            placeholder="TrxID, ইমেইল, নাম, ফোন, val_id বা কোর্স আইডি দিয়ে খুঁজুন..."
-            className={`w-full rounded-2xl px-4 py-3 pl-11 text-xs sm:text-sm font-medium border shadow-xs outline-hidden transition-all ${
-              isLight
-                ? "bg-white border-slate-300 text-slate-900 placeholder:text-slate-400 focus:border-amber-500"
-                : "bg-slate-900/90 border-slate-800 text-white placeholder-slate-500 focus:border-amber-500 shadow-xl"
-            }`}
-          />
-          <Search className={`w-4 h-4 absolute left-4 top-1/2 -translate-y-1/2 ${isLight ? "text-slate-400" : "text-slate-500"}`} />
-          {search && (
-            <button
-              type="button"
-              onClick={() => setSearch("")}
-              className="absolute right-3.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-white"
-            >
-              <X className="w-4 h-4" />
-            </button>
-          )}
-        </div>
-
-        {/* Status Filter */}
-        <select value={statusFilter} onChange={(e) => handleStatusDropdownChange(e.target.value)} className={filterSelectCls}>
-          <option value="all">সকল স্ট্যাটাস</option>
-          {ALL_STATUSES.map((s) => (
-            <option key={s} value={s}>
-              {STATUS_LABEL[s]}
-            </option>
-          ))}
-        </select>
-
-        {/* Purpose Filter */}
-        <select value={purposeFilter} onChange={(e) => setPurposeFilter(e.target.value)} className={filterSelectCls}>
-          <option value="all">সকল ধরন</option>
-          {Object.entries(PURPOSE_LABEL).map(([value, label]) => (
-            <option key={value} value={value}>
-              {label}
-            </option>
-          ))}
-        </select>
-
-        {/* Duplicate / Unique Phone Number Filter */}
-        <select
-          value={phoneFilter}
-          onChange={(e) => handlePhoneFilterChange(e.target.value)}
-          className={`${filterSelectCls} ${
-            phoneFilter === "duplicate"
-              ? isLight
-                ? "border-amber-500 text-amber-900 bg-amber-50 font-black"
-                : "border-amber-500 text-amber-300 bg-amber-950/40 font-black"
-              : phoneFilter === "unique"
-              ? isLight
-                ? "border-emerald-500 text-emerald-900 bg-emerald-50 font-black"
-                : "border-emerald-500 text-emerald-300 bg-emerald-950/40 font-black"
-              : ""
-          }`}
-        >
-          <option value="all">সকল ফোন নম্বর ({payments.length})</option>
-          <option value="duplicate">⚠ ডুপ্লিকেট নম্বর ({duplicatePaymentsCount})</option>
-          <option value="unique">✓ ইউনিক নম্বর ({uniquePaymentsCount})</option>
-          <option value="missing">✕ নম্বর বিহীন ({missingPhoneCount})</option>
-        </select>
-      </div>
-
-      {/* Quick Filter Status Chips */}
-      <div className="flex flex-wrap items-center gap-2 pt-1 text-xs">
-        <span className="text-[11px] font-bold text-slate-400">কুইক ফোন ফিল্টার:</span>
-
-        {/* All Chip */}
-        <button
-          type="button"
-          onClick={() => handlePhoneFilterChange("all")}
-          className={`px-3 py-1 rounded-full text-xs font-bold transition-all cursor-pointer border ${
-            phoneFilter === "all"
-              ? isLight
-                ? "bg-slate-900 text-white border-slate-900"
-                : "bg-white text-slate-900 border-white"
-              : isLight
-              ? "bg-white text-slate-700 border-slate-300 hover:bg-slate-100"
-              : "bg-slate-900 text-slate-300 border-slate-800 hover:bg-slate-800"
-          }`}
-        >
-          সকল ({payments.length})
-        </button>
-
-        {/* Unique Chip */}
-        <button
-          type="button"
-          onClick={() => handlePhoneFilterChange("unique")}
-          className={`px-3 py-1 rounded-full text-xs font-bold transition-all cursor-pointer border flex items-center gap-1.5 ${
-            phoneFilter === "unique"
-              ? "bg-emerald-600 text-white border-emerald-600 shadow-md"
-              : isLight
-              ? "bg-emerald-50 text-emerald-800 border-emerald-200 hover:bg-emerald-100"
-              : "bg-emerald-950/40 text-emerald-400 border-emerald-800/40 hover:bg-emerald-900/40"
-          }`}
-        >
-          <CheckCircle className="w-3.5 h-3.5" /> ইউনিক নম্বর ({uniquePaymentsCount})
-        </button>
-
-        {/* Duplicate Chip */}
-        <button
-          type="button"
-          onClick={() => handlePhoneFilterChange("duplicate")}
-          className={`px-3 py-1 rounded-full text-xs font-bold transition-all cursor-pointer border flex items-center gap-1.5 ${
-            phoneFilter === "duplicate"
-              ? "bg-amber-600 text-white border-amber-600 shadow-md"
-              : isLight
-              ? "bg-amber-50 text-amber-900 border-amber-300 hover:bg-amber-100"
-              : "bg-amber-950/50 text-amber-300 border-amber-600/40 hover:bg-amber-900/50"
-          }`}
-        >
-          <AlertTriangle className="w-3.5 h-3.5" /> ⚠ ডুপ্লিকেট নম্বর ({duplicatePaymentsCount} টি পেমেন্ট)
-        </button>
-
-        {/* Reset Filter Button if active */}
-        {(statusFilter !== "all" || purposeFilter !== "all" || phoneFilter !== "all" || search) && (
-          <button
-            type="button"
-            onClick={() => {
-              setPurposeFilter("all");
-              setSearch("");
-              updateUrlParams({ tab: "all", status: null, phone: "all" });
-            }}
-            className="text-[11px] text-rose-400 hover:text-rose-300 font-bold ml-auto flex items-center gap-1 cursor-pointer"
-          >
-            <X className="w-3.5 h-3.5" /> ফিল্টার রিসেট
-          </button>
-        )}
-      </div>
-
-      {/* Duplicate Phone Notice Banner when Duplicate filter is active */}
-      {phoneFilter === "duplicate" && (
-        <div className="p-4 rounded-2xl bg-amber-500/10 border border-amber-500/40 text-amber-200 text-xs flex items-start gap-3 animate-fadeIn">
-          <AlertTriangle className="w-5 h-5 text-amber-400 shrink-0 mt-0.5" />
-          <div className="space-y-1">
-            <strong className="text-amber-300 block text-sm font-bold">ডুপ্লিকেট ফোন নম্বর ফিল্টার সক্রিয়</strong>
-            <p className="text-slate-300 leading-relaxed">
-              মোট <strong className="text-amber-300">{distinctDuplicatePhonesCount}</strong> টি মোবাইল নম্বরে{" "}
-              <strong className="text-amber-300">{duplicatePaymentsCount}</strong> টি পেমেন্ট রেকর্ড পাওয়া গেছে। একাধিকবার
-              পেমেন্ট করা ট্রানজেকশন যাচাই করতে বা একই নম্বরে একাধিক ট্রেইনির নিবন্ধন নিরীক্ষা করতে এই তালিকাটি ব্যবহার করুন।
-            </p>
-          </div>
-        </div>
-      )}
-
-      {/* Gateway re-validation tool */}
-      {mayUpdate && (
-        <form
-          onSubmit={handleValidate}
-          className={`p-4 rounded-2xl border flex flex-col sm:flex-row sm:items-center gap-3 text-xs ${
-            isLight ? "bg-white border-slate-200 shadow-xs" : "bg-slate-900 border-slate-800"
-          }`}
-        >
-          <div className="flex items-center gap-2 font-bold shrink-0">
-            <ShieldCheck className="w-4 h-4 text-emerald-500" />
-            <span className={isLight ? "text-slate-800" : "text-slate-200"}>গেটওয়ে পেমেন্ট পুনঃযাচাই</span>
-          </div>
-          <input
-            type="text"
-            value={valId}
-            onChange={(e) => setValId(e.target.value)}
-            placeholder="SSLCommerz val_id দিন (IPN না আসলে পেমেন্ট যাচাই ও অ্যাকাউন্ট সক্রিয় করতে)"
-            className={`flex-1 px-3 py-2 rounded-xl border font-mono outline-hidden ${
-              isLight
-                ? "bg-slate-50 border-slate-300 text-slate-900 focus:border-emerald-500"
-                : "bg-slate-950 border-slate-800 text-white focus:border-emerald-500"
-            }`}
-          />
-          <button
-            type="submit"
-            disabled={validating || !valId.trim()}
-            className="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold cursor-pointer disabled:opacity-50 shrink-0"
-          >
-            {validating ? "যাচাই হচ্ছে..." : "যাচাই করুন"}
-          </button>
-        </form>
-      )}
-
-      {/* Printable Report Header (visible only during window.print) */}
-      <div className="hidden print:block mb-4">
-        <h2 className="text-xl font-bold text-black">FAJR ACADEMY — TOT PAYMENT AUDIT & FINANCIAL LEDGER</h2>
-        <p className="text-xs text-gray-600">
-          তারিখ: {new Date().toLocaleDateString("bn-BD")} | মোট রেকর্ড: {filtered.length} টি | মোট রেভিনিউ: ৳{" "}
-          {filteredTotalNet.toLocaleString("en-US")} BDT | ফিল্টার: {getFilterDescription()}
-        </p>
-      </div>
-
-      {/* Payments table (≥ md) and cards (< md) */}
-      <div
-        className={`rounded-3xl border overflow-hidden transition-all ${
-          isLight ? "bg-white border-slate-200 shadow-sm" : "bg-slate-900 border-slate-800 shadow-2xl"
-        }`}
-      >
-        <div className="hidden md:block overflow-x-auto">
-          <table className="w-full text-left border-collapse text-xs">
-            <thead>
-              <tr
-                className={`border-b text-[10px] uppercase font-black tracking-wider ${
-                  isLight ? "bg-slate-50/80 text-slate-500 border-slate-200" : "bg-slate-950/50 text-slate-400 border-slate-800"
-                }`}
-              >
-                <th className="p-4">ট্রেইনি বিবরণ ও ফোন</th>
-                <th className="p-4">ট্রানজেকশন ও কোর্স</th>
-                <th className="p-4">মাধ্যম / মেথড</th>
-                <th className="p-4">পরিমাণ</th>
-                <th className="p-4">তারিখ ও সময়</th>
-                <th className="p-4">স্ট্যাটাস</th>
-                <th className="p-4 text-right">অ্যাকশন</th>
-              </tr>
-            </thead>
-            <tbody className={`divide-y font-medium ${isLight ? "divide-slate-100" : "divide-slate-800/60"}`}>
-              {filtered.length === 0 ? (
-                <tr>
-                  <td colSpan={7} className="p-8 text-center text-slate-400 font-semibold">
-                    {emptyText}
-                  </td>
-                </tr>
-              ) : (
-                filtered.map((p) => {
-                  const busy = busyId === p._id;
-                  return (
-                    <tr key={p._id} className={`transition-colors ${isLight ? "hover:bg-slate-50/80" : "hover:bg-slate-800/40"}`}>
-                      <td className="p-4">{payerBlock(p)}</td>
-                      <td className="p-4 space-y-1">{txBlock(p)}</td>
-                      <td className="p-4">{methodBlock(p)}</td>
-                      <td className="p-4">{amountBlock(p)}</td>
-                      <td className={`p-4 text-[11px] ${isLight ? "text-slate-600" : "text-slate-400"}`}>{dateBlock(p)}</td>
-                      <td className="p-4 space-y-1.5">{statusBlock(p, busy)}</td>
-                      <td className="p-4 text-right">{actionButtons(p, busy)}</td>
-                    </tr>
-                  );
-                })
+              </MoreMenu>
+              {mayCreate && (
+                <Btn v="p" icon={Plus} onClick={() => setShowAddModal(true)}>
+                  ম্যানুয়াল পেমেন্ট
+                </Btn>
               )}
-            </tbody>
-          </table>
+            </>
+          }
+        />
+        <DbErrorBanner message={loadError} onRetry={() => reload()} retrying={reloading} />
+
+        <Tabs
+          label="পেমেন্টের অবস্থা"
+          value={activeTab}
+          onChange={handleTabChange}
+          items={[
+            { id: "pending", label: "যাচাই বাকি", count: pendingCount },
+            { id: "cancelled", label: "বাতিল", count: cancelledCount },
+            { id: "valid", label: "যাচাই হয়েছে", count: validCount },
+            { id: "all", label: "সব", count: allCount },
+          ]}
+        />
+
+        <div className={`my-4 grid grid-cols-2 gap-2.5 ${activeTab === "all" ? "md:grid-cols-[minmax(0,1fr)_150px_150px_170px]" : "md:grid-cols-[minmax(0,1fr)_160px_180px]"}`}>
+          <SearchBox value={search} onChange={setSearch} placeholder="নাম, ফোন, ইমেইল বা TrxID" className="col-span-2 md:col-span-1" />
+          {activeTab === "all" && (
+            <select value={statusFilter} onChange={(e) => handleStatusDropdownChange(e.target.value)} aria-label="অবস্থা" className="k-inp max-md:col-span-2">
+              <option value="all">সব অবস্থা</option>
+              {ALL_STATUSES.map((st) => (
+                <option key={st} value={st}>
+                  {statusText(st)}
+                </option>
+              ))}
+            </select>
+          )}
+          <select value={purposeFilter} onChange={(e) => setPurposeFilter(e.target.value)} aria-label="ধরন" className="k-inp">
+            <option value="all">সব ধরন</option>
+            {Object.entries(PURPOSE_LABEL).map(([value, label]) => (
+              <option key={value} value={value}>
+                {label}
+              </option>
+            ))}
+          </select>
+          <select value={phoneFilter} onChange={(e) => handlePhoneFilterChange(e.target.value)} aria-label="ফোন নম্বর" className="k-inp">
+            <option value="all">সব ফোন নম্বর</option>
+            <option value="duplicate">একই নম্বরে একাধিক ({bn(duplicatePaymentsCount)})</option>
+            <option value="unique">একবারই এসেছে ({bn(uniquePaymentsCount)})</option>
+            <option value="missing">নম্বর নেই ({bn(missingPhoneCount)})</option>
+          </select>
         </div>
 
-        {/* Phone layout: one card per transaction */}
-        <ul className={`md:hidden divide-y ${isLight ? "divide-slate-100" : "divide-slate-800/60"}`}>
-          {filtered.length === 0 ? (
-            <li className="p-8 text-center text-slate-400 font-semibold text-xs">{emptyText}</li>
-          ) : (
-            filtered.map((p) => {
-              const busy = busyId === p._id;
-              return (
-                <li key={p._id} className="p-4 space-y-3">
-                  <div className="flex items-start justify-between gap-3">
-                    <div className="min-w-0">{payerBlock(p)}</div>
-                    <div className="text-right shrink-0">{amountBlock(p)}</div>
+        {phoneFilter === "duplicate" && (
+          <Note tone="a" icon={AlertTriangle} className="mb-4">
+            {bn(distinctDuplicatePhonesCount)}টি নম্বর থেকে একাধিক পেমেন্ট এসেছে, মোট {bn(duplicatePaymentsCount)}টি রেকর্ড।
+          </Note>
+        )}
+
+        <div className={`panel-split ${selected ? "has-detail" : ""}`}>
+          <div className="min-w-0 space-y-4">
+            <section className="k-card" aria-label="পেমেন্ট তালিকা">
+              {filtered.length === 0 ? (
+                <Empty
+                  icon={CreditCard}
+                  title={payments.length === 0 ? "এখনো কোনো পেমেন্ট নেই" : filtering ? "এই ফিল্টারে কিছু নেই" : activeTab === "pending" ? "যাচাই করার মতো কিছু বাকি নেই" : "এখানে কোনো পেমেন্ট নেই"}
+                  action={filtering ? <Btn onClick={clearFilters}>ফিল্টার মুছুন</Btn> : null}
+                >
+                  {filtering ? "অন্য শব্দে খুঁজুন অথবা ফিল্টার মুছে দেখুন।" : "নতুন পেমেন্ট এলে এখানে দেখাবে।"}
+                </Empty>
+              ) : (
+                <>
+                  <div className={`k-th max-md:hidden ${cols}`}>
+                    <span>ট্রেইনি</span>
+                    <span>ট্রানজেকশন</span>
+                    <span>মাধ্যম</span>
+                    <span>পরিমাণ</span>
                   </div>
-                  <div className="space-y-1">{txBlock(p)}</div>
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <div>{methodBlock(p)}</div>
-                    <div className={`text-[11px] text-right ${isLight ? "text-slate-600" : "text-slate-400"}`}>{dateBlock(p)}</div>
-                  </div>
-                  <div className="space-y-1.5">{statusBlock(p, busy)}</div>
-                  {actionButtons(p, busy)}
-                </li>
-              );
-            })
-          )}
-        </ul>
-      </div>
+                  {filtered.map((p) => {
+                    const [label, tone] = PAYMENT_CHIP[p.status] || [p.status, ""];
+                    return (
+                      <button
+                        key={p._id}
+                        type="button"
+                        aria-current={selected?._id === p._id || undefined}
+                        data-sel={selected?._id === p._id || undefined}
+                        onClick={() => {
+                          setSelectedId(p._id);
+                          setPaneOpen(true);
+                        }}
+                        className={`k-row ${cols}`}
+                      >
+                        <Who name={p.userName || p.userEmail} sub={p.userPhone || p.userEmail} />
+                        <span className="min-w-0 max-md:hidden">
+                          <span className="block truncate text-sm">{p.tranId}</span>
+                          <span className="k-meta block truncate">{dateTime(p.createdAt)}</span>
+                        </span>
+                        <span className="truncate text-ink-2 max-md:hidden">{method(p) || "—"}</span>
+                        <span className="flex flex-col items-end gap-1 text-right">
+                          <span className="font-semibold">{taka(p.amount, p.currency)}</span>
+                          {activeTab === "all" && <Chip tone={tone}>{label}</Chip>}
+                          <span className="k-meta md:hidden">{dateTime(p.createdAt, { time: false })}</span>
+                        </span>
+                      </button>
+                    );
+                  })}
+                </>
+              )}
+            </section>
 
-      {/* Manual Offline Payment Modal */}
-      {showAddModal && (
-        <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4 overflow-y-auto">
-          <div className="bg-[#051329] border border-[#C59B27]/40 rounded-3xl p-6 sm:p-8 max-w-lg w-full shadow-2xl space-y-5 relative my-8">
-            <button
-              onClick={closeAddModal}
-              className="absolute top-5 right-5 p-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-400 hover:text-white cursor-pointer"
-            >
-              <X className="w-5 h-5" />
-            </button>
-
-            <div className="space-y-1">
-              <span className="text-xs font-bold text-[#D4AF37] uppercase tracking-wider">Offline Payment Entry</span>
-              <h3 className="text-xl font-black text-white">ম্যানুয়াল পেমেন্ট রেকর্ড যুক্ত করুন</h3>
-              <p className="text-xs text-slate-400">বিকাশ/নগদ/ব্যাংক ট্রান্সফারের মাধ্যমে প্রাপ্ত কোর্স ফি এন্ট্রি ও ট্রেইনি অ্যাকাউন্ট অ্যাক্টিভেশন</p>
-            </div>
-
-            {addResult ? (
-              <GeneratedPasswordBox password={addResult.password} email={addResult.email} isLight={false} onDone={closeAddModal} />
-            ) : (
-              <form onSubmit={handleCreateOfflinePayment} className="space-y-4 text-xs">
-                {addError && (
-                  <div role="alert" className="p-3 rounded-xl border text-xs font-bold bg-rose-500/20 text-rose-200 border-rose-500/40">
-                    {addError}
-                  </div>
-                )}
-
-                <div>
-                  <label className="block text-slate-300 font-bold mb-1">ট্রেইনির পূর্ণ নাম:</label>
-                  <input
-                    type="text"
-                    value={formData.userName}
-                    onChange={(e) => setFormData({ ...formData, userName: e.target.value })}
-                    placeholder="নতুন ট্রেইনির জন্য আবশ্যক (বিদ্যমান অ্যাকাউন্টে ঐচ্ছিক)"
-                    className={darkInput}
-                  />
-                </div>
-
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                  <div>
-                    <label className="block text-slate-300 font-bold mb-1">ইমেইল (লগইন ইউজারনেম) *</label>
-                    <input
-                      type="email"
-                      required
-                      value={formData.userEmail}
-                      onChange={(e) => setFormData({ ...formData, userEmail: e.target.value })}
-                      placeholder="trainee@example.com"
-                      className={darkInput}
-                    />
-                  </div>
-
-                  <div>
-                    <label className="block text-slate-300 font-bold mb-1">ফোন / WhatsApp নম্বর:</label>
-                    <input
-                      type="text"
-                      value={formData.userPhone}
-                      onChange={(e) => setFormData({ ...formData, userPhone: e.target.value })}
-                      placeholder="01XXXXXXXXX"
-                      className={darkInput}
-                    />
-                  </div>
-                </div>
-
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                  <div>
-                    <label className="block text-slate-300 font-bold mb-1">ব্যাচ ট্র্যাক:</label>
-                    <select value={formData.track} onChange={(e) => setFormData({ ...formData, track: e.target.value })} className={darkInput}>
-                      <option value="TOT-MEN">TOT-MEN (পুরুষ ব্যাচ)</option>
-                      <option value="TOT-WOMEN-014">TOT-WOMEN-014 (মহিলা ব্যাচ)</option>
-                    </select>
-                  </div>
-
-                  <div>
-                    <label className="block text-slate-300 font-bold mb-1">পেমেন্ট মাধ্যম:</label>
-                    <select value={formData.cardType} onChange={(e) => setFormData({ ...formData, cardType: e.target.value })} className={darkInput}>
-                      {METHODS.map((m) => (
-                        <option key={m.value} value={m.value}>
-                          {m.label}
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-                </div>
-
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                  <div>
-                    <label className="block text-slate-300 font-bold mb-1">পরিশোধের পরিমাণ (BDT):</label>
-                    <input
-                      type="number"
-                      min="0"
-                      value={formData.amount}
-                      onChange={(e) => setFormData({ ...formData, amount: e.target.value })}
-                      placeholder="খালি রাখলে কোর্স ফি"
-                      className={darkInput}
-                    />
-                  </div>
-
-                  <div>
-                    <label className="block text-slate-300 font-bold mb-1">TrxID (ঐচ্ছিক):</label>
-                    <input
-                      type="text"
-                      value={formData.tranId}
-                      onChange={(e) => setFormData({ ...formData, tranId: e.target.value })}
-                      placeholder="খালি রাখলে স্বয়ংক্রিয় আইডি"
-                      className={darkInput}
-                    />
-                  </div>
-                </div>
-
-                <div>
-                  <label className="block text-slate-300 font-bold mb-1">স্ট্যাটাস:</label>
-                  <select value={formData.status} onChange={(e) => setFormData({ ...formData, status: e.target.value })} className={darkInput}>
-                    <option value="VALID">✓ VALID — এখনই যাচাই ও অ্যাকাউন্ট সক্রিয়</option>
-                    <option value="PENDING">⏳ PENDING — পরে যাচাই করা হবে</option>
-                  </select>
-                  {formData.status === "PENDING" && (
-                    <p className="text-[11px] text-amber-300 mt-1 leading-relaxed">
-                      ⚠ পেন্ডিং পেমেন্টে অ্যাকাউন্ট যাচাইয়ের সময় তৈরি হয় এবং নতুন ট্রেইনির পাসওয়ার্ড তখন দেখানো হয় না। নতুন ট্রেইনির টাকা
-                      পেয়ে গেলে সরাসরি VALID হিসেবে রেকর্ড করুন।
-                    </p>
-                  )}
-                </div>
-
-                <div>
-                  <label className="block text-slate-300 font-bold mb-1">নোট (ঐচ্ছিক):</label>
-                  <textarea
-                    rows={2}
-                    maxLength={500}
-                    value={formData.notes}
-                    onChange={(e) => setFormData({ ...formData, notes: e.target.value })}
-                    placeholder="যেমন: বিকাশ নম্বর 01XXXXXXXXX থেকে প্রাপ্ত"
-                    className={`${darkInput} resize-none`}
-                  />
-                </div>
-
-                <div className="pt-3 flex items-center justify-end gap-3">
-                  <button
-                    type="button"
-                    onClick={closeAddModal}
-                    className="px-4 py-2.5 rounded-xl bg-slate-800 text-slate-300 hover:text-white font-semibold cursor-pointer"
-                  >
-                    বাতিল
-                  </button>
-
-                  <button
-                    type="submit"
-                    disabled={savingPayment}
-                    className="px-5 py-2.5 rounded-xl bg-gradient-to-r from-[#D4AF37] to-[#C59B27] text-[#051329] font-bold shadow-lg hover:scale-105 active:scale-95 transition-all cursor-pointer disabled:opacity-50"
-                  >
-                    {savingPayment ? "সংরক্ষণ হচ্ছে..." : formData.status === "VALID" ? "পেমেন্ট নিশ্চিত ও অ্যাক্টিভ করুন" : "পেন্ডিং পেমেন্ট রেকর্ড করুন"}
-                  </button>
+            {mayUpdate && (
+              <form onSubmit={handleValidate} className="k-card k-pad">
+                <h2 className="k-h3">গেটওয়ে থেকে আবার যাচাই</h2>
+                <p className="k-sub">টাকা কাটা গেছে কিন্তু পেমেন্ট আটকে আছে? SSLCommerz-এর val_id দিন।</p>
+                <div className="mt-3 flex gap-2.5">
+                  <input type="text" value={valId} onChange={(e) => setValId(e.target.value)} placeholder="val_id" aria-label="SSLCommerz val_id" className="k-inp" />
+                  <Btn type="submit" disabled={validating || !valId.trim()}>
+                    {validating ? "যাচাই হচ্ছে…" : "যাচাই করুন"}
+                  </Btn>
                 </div>
               </form>
             )}
           </div>
+
+          {selected && (
+            <DetailPane open={paneOpen} onClose={() => setPaneOpen(false)} label={`পেমেন্ট ${selected.tranId}`}>
+              {renderDetail(selected)}
+            </DetailPane>
+          )}
         </div>
+      </div>
+
+      {/* Paper version of the current list (window.print) */}
+      <div className="hidden text-black print:block">
+        <h2 className="text-xl font-bold">ফজর একাডেমি, TOT পেমেন্ট হিসাব</h2>
+        <p className="mb-3 text-xs">
+          মোট রেকর্ড {bn(filtered.length)}টি, যাচাই হওয়া নেট {taka(filtered.filter((p) => p.status === "VALID").reduce((acc, p) => acc + netAmount(p), 0))}, ফিল্টার: {getFilterDescription()}
+        </p>
+        <table className="w-full border-collapse text-left text-xs">
+          <thead>
+            <tr className="border-b border-black">
+              {["নাম", "ফোন", "TrxID", "ব্যাচ", "মাধ্যম", "সময়", "অবস্থা", "পরিমাণ"].map((h) => (
+                <th key={h} className="py-1 pr-2">
+                  {h}
+                </th>
+              ))}
+            </tr>
+          </thead>
+          <tbody>
+            {filtered.map((p) => (
+              <tr key={p._id} className="border-b border-gray-300">
+                <td className="py-1 pr-2">{p.userName || p.userEmail}</td>
+                <td className="py-1 pr-2">{p.userPhone || "—"}</td>
+                <td className="py-1 pr-2">{p.tranId}</td>
+                <td className="py-1 pr-2">{batchName(p.track)}</td>
+                <td className="py-1 pr-2">{method(p) || "—"}</td>
+                <td className="py-1 pr-2">{dateTime(p.createdAt)}</td>
+                <td className="py-1 pr-2">{statusText(p.status)}</td>
+                <td className="py-1">{taka(p.amount, p.currency)}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+
+      {showAddModal && (
+        <Modal
+          title={addResult ? "পেমেন্ট যোগ হয়েছে" : "ম্যানুয়াল পেমেন্ট"}
+          sub={addResult ? null : "বিকাশ, নগদ, ব্যাংক বা হাতে পাওয়া কোর্স ফি এখানে লিখুন।"}
+          onClose={closeAddModal}
+          footer={
+            addResult ? null : (
+              <>
+                <Btn onClick={closeAddModal}>বাতিল</Btn>
+                <Btn v="p" type="submit" form="new-payment" disabled={savingPayment}>
+                  {savingPayment ? "যোগ হচ্ছে…" : formData.status === "VALID" ? "যোগ করে কোর্স চালু করুন" : "পেমেন্ট যোগ করুন"}
+                </Btn>
+              </>
+            )
+          }
+        >
+          {addResult ? (
+            <GeneratedPasswordBox password={addResult.password} email={addResult.email} onDone={closeAddModal} />
+          ) : (
+            <form id="new-payment" onSubmit={handleCreateOfflinePayment} className="space-y-4">
+              {addError && (
+                <Note tone="r" role="alert">
+                  {addError}
+                </Note>
+              )}
+              <Field label="ট্রেইনির পুরো নাম" hint="নতুন ট্রেইনির জন্য লাগবে। আগের অ্যাকাউন্ট থাকলে না দিলেও চলে।">
+                <input type="text" autoFocus value={formData.userName} onChange={setForm("userName")} className="k-inp" />
+              </Field>
+              <div className="grid gap-4 sm:grid-cols-2">
+                <Field label="ইমেইল" required>
+                  <input type="email" required value={formData.userEmail} onChange={setForm("userEmail")} placeholder="name@example.com" className="k-inp" />
+                </Field>
+                <Field label="ফোন">
+                  <input type="tel" value={formData.userPhone} onChange={setForm("userPhone")} placeholder="01XXXXXXXXX" className="k-inp" />
+                </Field>
+                <Field label="ব্যাচ">
+                  <select value={formData.track} onChange={setForm("track")} className="k-inp">
+                    <option value="TOT-MEN">পুরুষ ব্যাচ</option>
+                    <option value="TOT-WOMEN-014">নারী ব্যাচ ০১৪</option>
+                  </select>
+                </Field>
+                <Field label="মাধ্যম">
+                  <select value={formData.cardType} onChange={setForm("cardType")} className="k-inp">
+                    {METHODS.map((m) => (
+                      <option key={m.value} value={m.value}>
+                        {m.label}
+                      </option>
+                    ))}
+                  </select>
+                </Field>
+                <Field label="টাকার পরিমাণ" hint="খালি রাখলে কোর্স ফি বসবে।">
+                  <input type="number" min="0" inputMode="numeric" value={formData.amount} onChange={setForm("amount")} className="k-inp" />
+                </Field>
+                <Field label="TrxID" hint="খালি রাখলে নিজে থেকে তৈরি হবে।">
+                  <input type="text" value={formData.tranId} onChange={setForm("tranId")} className="k-inp" />
+                </Field>
+              </div>
+              <Field
+                label="অবস্থা"
+                hint={
+                  formData.status === "PENDING"
+                    ? "অ্যাকাউন্ট যাচাইয়ের সময় তৈরি হবে এবং তখন পাসওয়ার্ড এখানে দেখানো হবে না। টাকা পেয়ে গেলে “যাচাই হয়েছে” বেছে নিন।"
+                    : "এখনই অ্যাকাউন্ট ও কোর্স চালু হবে।"
+                }
+              >
+                <select value={formData.status} onChange={setForm("status")} className="k-inp">
+                  <option value="VALID">টাকা পেয়েছি, যাচাই হয়েছে</option>
+                  <option value="PENDING">পরে যাচাই করব</option>
+                </select>
+              </Field>
+              <Field label="নোট">
+                <textarea rows={2} maxLength={500} value={formData.notes} onChange={setForm("notes")} placeholder="যেমন: বিকাশ নম্বর 01XXXXXXXXX থেকে এসেছে" className="k-inp" />
+              </Field>
+            </form>
+          )}
+        </Modal>
       )}
 
-      {/* Refund Modal */}
       {refundTarget && (
-        <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4">
-          <div
-            className={`rounded-3xl p-6 max-w-md w-full shadow-2xl space-y-4 border ${
-              isLight ? "bg-white border-slate-200 text-slate-900" : "bg-slate-900 border-slate-800 text-white"
-            }`}
-          >
-            <div className={`flex items-center justify-between border-b pb-3 ${isLight ? "border-slate-200" : "border-slate-800"}`}>
-              <h3 className="font-black text-sm flex items-center gap-2">
-                <RotateCcw className="w-4 h-4 text-rose-500" /> SSLCommerz রিফান্ড অনুরোধ
-              </h3>
-              <button onClick={() => setRefundTarget(null)} className="text-slate-400 hover:text-rose-500 cursor-pointer">
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-
-            <div className={`text-xs space-y-1 ${isLight ? "text-slate-600" : "text-slate-400"}`}>
-              <div>
-                ট্রেইনি: <strong className={isLight ? "text-slate-900" : "text-white"}>{refundTarget.userName || refundTarget.userEmail}</strong>
-              </div>
-              <div>
-                TrxID: <span className="font-mono font-bold">{refundTarget.tranId}</span> • পরিশোধিত:{" "}
-                <strong>{formatMoney(refundTarget.amount, refundTarget.currency)}</strong>
-              </div>
-            </div>
-
-            <form onSubmit={handleRefund} className="space-y-3 text-xs">
-              <div>
-                <label className="block font-bold mb-1">রিফান্ডের পরিমাণ (সর্বোচ্চ {formatMoney(refundTarget.amount, refundTarget.currency)})</label>
-                <input
-                  type="number"
-                  min="1"
-                  max={refundTarget.amount}
-                  value={refundForm.amount}
-                  onChange={(e) => setRefundForm({ ...refundForm, amount: e.target.value })}
-                  className={`w-full px-3 py-2 rounded-xl border font-mono ${
-                    isLight ? "bg-slate-50 border-slate-300" : "bg-slate-950 border-slate-800 text-white"
-                  }`}
-                />
-              </div>
-              <div>
-                <label className="block font-bold mb-1">কারণ / মন্তব্য</label>
-                <input
-                  type="text"
-                  maxLength={200}
-                  value={refundForm.remarks}
-                  onChange={(e) => setRefundForm({ ...refundForm, remarks: e.target.value })}
-                  className={`w-full px-3 py-2 rounded-xl border ${isLight ? "bg-slate-50 border-slate-300" : "bg-slate-950 border-slate-800 text-white"}`}
-                />
-              </div>
-              <p className={`text-[11px] leading-relaxed ${isLight ? "text-rose-700" : "text-rose-300"}`}>
-                ⚠ রিফান্ড অনুরোধ সরাসরি গেটওয়েতে যায় এবং ফেরত নেওয়া যায় না। সম্পূর্ণ রিফান্ড হলে পেমেন্টটি REFUNDED হবে এবং ট্রেইনির কোর্স
-                এনরোলমেন্ট বাতিল হবে।
-              </p>
-              <div className={`pt-2 flex justify-end gap-2 border-t ${isLight ? "border-slate-200" : "border-slate-800"}`}>
-                <button type="button" onClick={() => setRefundTarget(null)} className="px-4 py-2 rounded-xl border font-bold cursor-pointer">
-                  বাতিল
-                </button>
-                <button
-                  type="submit"
-                  disabled={refunding}
-                  className="px-5 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white font-black cursor-pointer disabled:opacity-50"
-                >
-                  {refunding ? "অনুরোধ পাঠানো হচ্ছে..." : "রিফান্ড অনুরোধ পাঠান"}
-                </button>
-              </div>
-            </form>
-          </div>
-        </div>
+        <Modal
+          title="টাকা ফেরত দিন"
+          sub={`${refundTarget.userName || refundTarget.userEmail}, ${refundTarget.tranId}`}
+          width="max-w-md"
+          onClose={() => setRefundTarget(null)}
+          footer={
+            <>
+              <Btn onClick={() => setRefundTarget(null)}>বাতিল</Btn>
+              <Btn v="dd" type="submit" form="refund" disabled={refunding}>
+                {refunding ? "পাঠানো হচ্ছে…" : "টাকা ফেরত দিন"}
+              </Btn>
+            </>
+          }
+        >
+          <form id="refund" onSubmit={handleRefund} className="space-y-4">
+            <Field label="কত টাকা" hint={`সর্বোচ্চ ${taka(refundTarget.amount, refundTarget.currency)}`}>
+              <input type="number" min="1" max={refundTarget.amount} value={refundForm.amount} onChange={(e) => setRefundForm({ ...refundForm, amount: e.target.value })} className="k-inp" />
+            </Field>
+            <Field label="কারণ">
+              <input type="text" maxLength={200} value={refundForm.remarks} onChange={(e) => setRefundForm({ ...refundForm, remarks: e.target.value })} className="k-inp" />
+            </Field>
+            <Note tone="r" icon={AlertTriangle}>
+              অনুরোধ সরাসরি SSLCommerz-এ যায়, পরে ফেরানো যায় না। পুরো টাকা ফেরত দিলে ট্রেইনির কোর্স বন্ধ হবে।
+            </Note>
+          </form>
+        </Modal>
       )}
     </div>
   );

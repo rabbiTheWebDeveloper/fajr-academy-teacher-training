@@ -69,6 +69,17 @@ export async function loadPublishedCourses() {
   return toPlain(courses);
 }
 
+/** Trainees without any marks yet, longest waiting first (deduped for the menu badge + page). */
+export const loadUngraded = cache(async () => {
+  await dbConnect();
+  const graded = await EvaluationModel.distinct("traineeId");
+  const list = await TotModel.find({ _id: { $nin: graded } })
+    .sort({ createdAt: 1 })
+    .select("fullName email phone track paymentStatus avatar")
+    .lean();
+  return toPlain(list);
+});
+
 const TRAINEE_FIELDS =
   "fullName email phone track gender designation bloodGroup paymentStatus paidAmount tranId hasLaptop quranSkill englishSkill education bio avatar createdAt";
 

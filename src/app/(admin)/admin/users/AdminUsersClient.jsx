@@ -1,14 +1,18 @@
 'use client';
 
-import React, { useState } from "react";
-import { Search, Trash2, X, Plus, RefreshCw, Power, KeyRound, ShieldCheck, Lock, Pencil } from "lucide-react";
-import { useAdminTheme } from "../../AdminThemeContext";
+import { useState } from "react";
+import { KeyRound, Lock, Pencil, Plus, Power, PowerOff, RefreshCw, Trash2, UserPlus, Users } from "lucide-react";
+import PageHeader from "@/components/panel/PageHeader";
+import Modal from "@/components/panel/Modal";
+import MoreMenu from "@/components/panel/MoreMenu";
+import FormField from "@/components/panel/FormField";
+import { Btn, Chip, Empty, Note, SearchBox, Who } from "@/components/kit";
+import { clock, dateTime, relDay } from "@/lib/horizon";
 import {
   AdminToast,
   DbErrorBanner,
   GeneratedPasswordBox,
   callApi,
-  formatDate,
   useConfirm,
   useToast,
 } from "../../_shared/admin-ui";
@@ -16,8 +20,8 @@ import AdminRolesPanel from "./AdminRolesPanel";
 
 // A role dropdown value is "super-admin", "admin" (default permissions) or "role:<id>" (custom role).
 const EMPTY_FORM = { fullName: "", email: "", phone: "", password: "", roleChoice: "admin", designation: "" };
-const BUILTIN_LABEL = { admin: "Admin (ডিফল্ট)", "super-admin": "Super Admin" };
-const LEGACY_LABEL = { staff: "Staff (পুরনো)", organizer: "Organizer (পুরনো)" };
+const BUILTIN_LABEL = { admin: "ডিফল্ট অ্যাডমিন", "super-admin": "সুপার অ্যাডমিন" };
+const LEGACY_LABEL = { staff: "স্টাফ (পুরনো)", organizer: "অর্গানাইজার (পুরনো)" };
 
 const choiceOf = (u) => (u.role === "super-admin" ? "super-admin" : u.role === "admin" ? (u.accessRole ? `role:${u.accessRole}` : "admin") : u.role);
 
@@ -33,8 +37,9 @@ function parseChoice(choice) {
  * permission roles they hold. Super-admin only — the page, the API and the menu all enforce it.
  * TOT trainees and instructors are separate models with their own screens.
  */
-export default function AdminUsersClient({ initialUsers, initialRoles, loadError: initialLoadError, currentUserId }) {
-  const [tab, setTab] = useState("users"); // "users" | "roles"
+export default function AdminUsersClient({ initialUsers, initialRoles, loadError: initialLoadError, currentUserId, now }) {
+  const [roleId, setRoleId] = useState(initialRoles?.[0]?._id || "admin"); // role shown in the table below; "new" = a role being made
+  const [roleDirty, setRoleDirty] = useState(false);
   const [users, setUsers] = useState(initialUsers || []);
   const [roles, setRoles] = useState(initialRoles || []);
   const [loadError, setLoadError] = useState(initialLoadError);
@@ -49,14 +54,13 @@ export default function AdminUsersClient({ initialUsers, initialRoles, loadError
   const [editSaving, setEditSaving] = useState(false);
   const [editError, setEditError] = useState("");
   const [passwordInfo, setPasswordInfo] = useState(null); // { title, email, password } shown once
-  const { isLight } = useAdminTheme();
   const { toast, showToast, hideToast } = useToast();
   const { confirm, confirmDialog } = useConfirm();
 
   const roleName = (id) => roles.find((r) => r._id === id)?.name;
   const roleOptions = [
-    { value: "super-admin", label: "Super Admin (সুপার অ্যাডমিন)" },
-    { value: "admin", label: "Admin (ডিফল্ট অনুমতি)" },
+    { value: "super-admin", label: BUILTIN_LABEL["super-admin"] },
+    { value: "admin", label: BUILTIN_LABEL.admin },
     ...roles.map((r) => ({ value: `role:${r._id}`, label: r.name })),
   ];
   const choiceLabel = (choice) => roleOptions.find((o) => o.value === choice)?.label || LEGACY_LABEL[choice] || choice;
@@ -138,7 +142,7 @@ export default function AdminUsersClient({ initialUsers, initialRoles, loadError
   const handleReset = async (user) => {
     if (!(await confirm(`"${user.fullName}"-এর জন্য নতুন পাসওয়ার্ড তৈরি করবেন?\n\nপুরনো পাসওয়ার্ড আর কাজ করবে না।`, { tone: "warning", title: "নতুন পাসওয়ার্ড তৈরি করবেন?", confirmLabel: "হ্যাঁ, তৈরি করুন" }))) return;
     const data = await patchUser(user, { resetPassword: true }, "নতুন পাসওয়ার্ড তৈরি হয়েছে।");
-    if (data?.generatedPassword) setPasswordInfo({ title: `নতুন পাসওয়ার্ড — ${user.fullName}`, email: user.email, password: data.generatedPassword });
+    if (data?.generatedPassword) setPasswordInfo({ title: `${user.fullName}: নতুন পাসওয়ার্ড`, email: user.email, password: data.generatedPassword });
   };
 
   const handleDelete = async (user) => {
@@ -196,66 +200,24 @@ export default function AdminUsersClient({ initialUsers, initialRoles, loadError
       [u.fullName, u.email, u.phone, u.designation, roleName(u.accessRole)].some((v) => String(v || "").toLowerCase().includes(q))
   );
 
-  const card = isLight ? "bg-white border-slate-200 shadow-sm" : "bg-slate-900 border-slate-800 shadow-2xl";
-  const muted = isLight ? "text-slate-600" : "text-slate-400";
-  const btn = `border rounded-xl px-3 py-2 text-xs font-bold transition-colors cursor-pointer outline-hidden ${
-    isLight ? "bg-white border-slate-300 text-slate-800 shadow-2xs" : "bg-slate-900 border-slate-800 text-white"
-  }`;
-  const cellSelect = `border rounded-lg px-2.5 py-1 text-[11px] font-bold cursor-pointer outline-hidden disabled:opacity-50 disabled:cursor-not-allowed max-w-44 ${
-    isLight ? "bg-white border-slate-300 text-slate-800" : "bg-slate-950 border-slate-800 text-white"
-  }`;
-  const field = `w-full rounded-xl px-3 py-2 border outline-hidden font-medium ${
-    isLight ? "bg-slate-50 border-slate-300 text-slate-900 focus:border-amber-500" : "bg-slate-950 border-slate-800 text-white placeholder-slate-600 focus:border-amber-500"
-  }`;
-  const label = `font-bold block mb-1 ${isLight ? "text-slate-700" : "text-slate-400"}`;
-  const iconBtn = (tone) =>
-    `p-1.5 rounded-lg transition-colors cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed ${
-      tone === "danger"
-        ? isLight ? "text-rose-600 hover:bg-rose-50" : "text-rose-400 hover:bg-rose-950/40"
-        : isLight ? "text-amber-700 hover:bg-amber-50" : "text-amber-400 hover:bg-amber-950/40"
-    }`;
-  const tabBtn = (active) =>
-    `px-4 py-2 rounded-xl text-xs font-black border transition-colors cursor-pointer ${
-      active
-        ? "bg-gradient-to-r from-amber-500 to-amber-600 text-slate-950 border-transparent shadow-md shadow-amber-500/20"
-        : isLight
-        ? "bg-white border-slate-300 text-slate-700 hover:bg-slate-50"
-        : "bg-slate-900 border-slate-800 text-slate-300 hover:bg-slate-800"
-    }`;
+  const pickRole = async (id) => {
+    if (id === roleId) return;
+    if (roleDirty && !(await confirm("রোলের যে বদলগুলো করেছেন তা সংরক্ষণ করা হয়নি।", { tone: "warning", title: "সংরক্ষণ না করেই যাবেন?" }))) return;
+    setRoleDirty(false);
+    setRoleId(id);
+  };
+  const lastSeen = (value) => {
+    const ms = value ? new Date(value).getTime() : NaN;
+    if (!Number.isFinite(ms)) return "এখনো করেননি";
+    const day = relDay(ms, now);
+    return day === "আজ" || day === "গতকাল" ? `${day}, ${clock(ms)}` : dateTime(ms, { time: false });
+  };
 
-  const emptyText = users.length === 0 ? "কোনো অ্যাডমিন অ্যাকাউন্ট নেই।" : "খোঁজের সাথে মেলে এমন কোনো অ্যাডমিন পাওয়া যায়নি।";
-
-  // Per-row flags and cell renderers shared by the desktop table and the phone cards.
-  const flagsOf = (u) => ({
-    isSelf: u._id === currentUserId,
-    busy: busyId === u._id,
-    active: u.isActive !== false,
-  });
-
-  const nameBlock = (u, isSelf) => (
-    <>
-      <div className={`font-bold text-sm wrap-break-word ${isLight ? "text-slate-900" : "text-white"}`}>
-        {u.fullName}
-        {isSelf && <span className="ml-1.5 text-[10px] font-bold text-amber-500">(আপনি)</span>}
-      </div>
-      <div className={`text-[11px] mt-0.5 ${muted}`}>{u.designation || "—"}</div>
-    </>
-  );
-
-  const roleSelect = (u, { busy, isSelf }) => {
+  const roleSelect = (u, busy) => {
     const value = choiceOf(u);
     return (
-      <select
-        value={value}
-        disabled={busy || isSelf}
-        title={isSelf ? "নিজের রোল নিজে পরিবর্তন করা যায় না" : undefined}
-        aria-label={`${u.fullName}-এর রোল`}
-        onChange={(e) => handleRole(u, e.target.value)}
-        className={cellSelect}
-      >
-        {!roleOptions.some((o) => o.value === value) && (
-          <option value={value}>{LEGACY_LABEL[value] || BUILTIN_LABEL[value] || "(মুছে ফেলা রোল)"}</option>
-        )}
+      <select value={value} disabled={busy} aria-label={`${u.fullName}: রোল`} onChange={(e) => handleRole(u, e.target.value)} className="k-inp">
+        {!roleOptions.some((o) => o.value === value) && <option value={value}>{LEGACY_LABEL[value] || BUILTIN_LABEL[value] || "(মুছে ফেলা রোল)"}</option>}
         {roleOptions.map((o) => (
           <option key={o.value} value={o.value}>
             {o.label}
@@ -264,307 +226,177 @@ export default function AdminUsersClient({ initialUsers, initialRoles, loadError
       </select>
     );
   };
-
-  const activeToggle = (u, { busy, isSelf, active }) => (
-    <button
-      type="button"
-      onClick={() => handleToggleActive(u)}
-      disabled={busy || (isSelf && active)}
-      className={`text-[10px] font-extrabold px-2.5 py-1 rounded-full border flex items-center gap-1 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed ${
-        active
-          ? isLight ? "bg-emerald-50 text-emerald-800 border-emerald-300" : "bg-emerald-500/20 text-emerald-300 border-emerald-500/30"
-          : isLight ? "bg-slate-100 text-slate-600 border-slate-300" : "bg-slate-800 text-slate-400 border-slate-700"
-      }`}
-    >
-      <Power className="w-3 h-3" /> {active ? "সক্রিয়" : "নিষ্ক্রিয়"}
-    </button>
-  );
-
-  const rowActions = (u, { busy, isSelf }) => (
-    <div className="flex items-center justify-end gap-1">
-      <button type="button" onClick={() => openEditUser(u)} disabled={busy} title="ইউজার সেটিংস সম্পাদনা" className={iconBtn("warn")}>
-        <Pencil className="w-3.5 h-3.5" />
-      </button>
-      <button type="button" onClick={() => handleReset(u)} disabled={busy} title="নতুন পাসওয়ার্ড তৈরি করুন" className={iconBtn("warn")}>
-        <KeyRound className="w-3.5 h-3.5" />
-      </button>
-      <button
-        type="button"
-        onClick={() => handleDelete(u)}
-        disabled={busy || isSelf}
-        title={isSelf ? "নিজের অ্যাকাউন্ট মুছে ফেলা যায় না" : "মুছে ফেলুন"}
-        className={iconBtn("danger")}
-      >
-        <Trash2 className="w-3.5 h-3.5" />
-      </button>
-    </div>
-  );
+  const cols = "grid-cols-[minmax(0,1fr)_auto] lg:grid-cols-[minmax(0,1.5fr)_minmax(0,1.6fr)_minmax(0,1.3fr)_minmax(0,1.1fr)_64px_36px]";
 
   return (
-    <div className="space-y-6">
+    <div>
       {confirmDialog}
       <AdminToast toast={toast} onClose={hideToast} />
-      <DbErrorBanner message={loadError} isLight={isLight} onRetry={reload} retrying={reloading} />
 
-      <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
-        <div>
-          <h1 className={`text-xl sm:text-2xl font-black tracking-tight flex items-center gap-2 ${isLight ? "text-slate-900" : "text-white"}`}>
-            <ShieldCheck className="w-6 h-6 text-amber-500" /> অ্যাডমিন ইউজার ও রোল
-          </h1>
-          <p className={`text-xs mt-1 font-medium flex items-center gap-1.5 ${muted}`}>
-            <Lock className="w-3 h-3 shrink-0" /> শুধু সুপার অ্যাডমিন ইউজার ও রোল যোগ করতে এবং যেকোনো কিছু মুছে ফেলতে পারেন। ট্রেইনি ও ইনস্ট্রাক্টর আলাদা পেজে পরিচালিত হয়।
-          </p>
-        </div>
-        {tab === "users" && (
-          <div className="flex flex-wrap items-center gap-2 text-xs">
-            <button
-              onClick={() => setShowCreate(true)}
-              className="px-3.5 py-2 rounded-xl bg-gradient-to-r from-amber-500 to-amber-600 hover:from-amber-600 hover:to-amber-700 text-slate-950 font-black flex items-center gap-1.5 shadow-md shadow-amber-500/20 transition-all cursor-pointer"
+      <PageHeader
+        title="অ্যাডমিন ও রোল"
+        sub="কে কী দেখতে ও বদলাতে পারবেন"
+        actions={
+          <>
+            <Btn icon={RefreshCw} spin={reloading} onClick={reload} disabled={reloading} aria-label="তালিকা আবার লোড করুন" title="তালিকা আবার লোড করুন" className="ic max-sm:!flex-none" />
+            <Btn
+              icon={Plus}
+              onClick={async () => {
+                await pickRole("new");
+                document.getElementById("roles")?.scrollIntoView({ behavior: "smooth", block: "start" });
+              }}
             >
-              <Plus className="w-3.5 h-3.5" /> নতুন অ্যাডমিন
-            </button>
-            <button type="button" onClick={reload} disabled={reloading} className={`${btn} flex items-center gap-1.5 disabled:opacity-60`}>
-              <RefreshCw className={`w-3.5 h-3.5 ${reloading ? "animate-spin" : ""}`} /> রিফ্রেশ
-            </button>
-          </div>
-        )}
+              নতুন রোল
+            </Btn>
+            <Btn v="p" icon={UserPlus} onClick={() => setShowCreate(true)}>
+              নতুন অ্যাডমিন
+            </Btn>
+          </>
+        }
+      />
+      <DbErrorBanner message={loadError} onRetry={reload} retrying={reloading} />
+
+      <div className="mb-2.5 flex flex-wrap items-center justify-between gap-3">
+        <h2 className="k-h2">অ্যাডমিন</h2>
+        {(users.length > 6 || search) && <SearchBox value={search} onChange={setSearch} placeholder="নাম, ইমেইল বা রোল" className="w-full sm:w-72" />}
       </div>
-
-      <div className="flex flex-wrap gap-2" role="tablist" aria-label="ইউজার ও রোল">
-        <button type="button" role="tab" aria-selected={tab === "users"} onClick={() => setTab("users")} className={tabBtn(tab === "users")}>
-          ইউজার ({users.length})
-        </button>
-        <button type="button" role="tab" aria-selected={tab === "roles"} onClick={() => setTab("roles")} className={tabBtn(tab === "roles")}>
-          রোল ও পারমিশন ({roles.length})
-        </button>
-      </div>
-
-      {tab === "roles" ? (
-        <AdminRolesPanel roles={roles} setRoles={setRoles} showToast={showToast} confirm={confirm} onChanged={refreshRoles} />
-      ) : (
-        <>
-          <div className="relative">
-            <input
-              type="text"
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              placeholder="নাম, ইমেইল, ফোন, পদবী বা রোল দিয়ে খুঁজুন..."
-              className={`w-full rounded-2xl px-4 py-3 pl-11 text-xs sm:text-sm font-medium border outline-hidden ${
-                isLight ? "bg-white border-slate-300 text-slate-900 placeholder:text-slate-400 focus:border-amber-500" : "bg-slate-900/90 border-slate-800 text-white placeholder-slate-500 focus:border-amber-500"
-              }`}
-            />
-            <Search className={`w-4 h-4 absolute left-4 top-1/2 -translate-y-1/2 ${isLight ? "text-slate-400" : "text-slate-500"}`} />
-          </div>
-
-          <div className={`rounded-3xl border overflow-hidden ${card}`}>
-            <div className="hidden md:block overflow-x-auto">
-              <table className={`w-full text-left text-xs ${isLight ? "text-slate-700" : "text-slate-300"}`}>
-                <thead className={`font-bold border-b ${isLight ? "bg-slate-100/90 text-slate-800 border-slate-200" : "bg-slate-950/90 text-slate-400 border-slate-800"}`}>
-                  <tr>
-                    <th className="p-4">নাম ও পদবী</th>
-                    <th className="p-4">যোগাযোগ</th>
-                    <th className="p-4">রোল</th>
-                    <th className="p-4">অ্যাকাউন্ট</th>
-                    <th className="p-4">সর্বশেষ লগইন</th>
-                    <th className="p-4 text-right">অ্যাকশন</th>
-                  </tr>
-                </thead>
-                <tbody className={`divide-y ${isLight ? "divide-slate-200" : "divide-slate-800/60"}`}>
-                  {filtered.length === 0 ? (
-                    <tr>
-                      <td colSpan={6} className="p-8 text-center text-slate-500 font-medium">
-                        {emptyText}
-                      </td>
-                    </tr>
-                  ) : (
-                    filtered.map((u) => {
-                      const f = flagsOf(u);
-                      return (
-                        <tr key={u._id} className={`${isLight ? "hover:bg-slate-50/80" : "hover:bg-slate-800/40"} ${f.active ? "" : "opacity-70"}`}>
-                          <td className="p-4">{nameBlock(u, f.isSelf)}</td>
-                          <td className="p-4 space-y-0.5">
-                            <div className={`font-medium ${isLight ? "text-slate-800" : "text-slate-200"}`}>{u.phone || "—"}</div>
-                            <div className={`text-[11px] ${muted}`}>{u.email}</div>
-                          </td>
-                          <td className="p-4">{roleSelect(u, f)}</td>
-                          <td className="p-4">{activeToggle(u, f)}</td>
-                          <td className={`p-4 text-[11px] ${muted}`}>{formatDate(u.lastLogin, true)}</td>
-                          <td className="p-4 text-right">{rowActions(u, f)}</td>
-                        </tr>
-                      );
-                    })
-                  )}
-                </tbody>
-              </table>
+      <section className="k-card" aria-label="অ্যাডমিন তালিকা">
+        {filtered.length === 0 ? (
+          <Empty icon={Users} title={users.length === 0 ? "কোনো অ্যাডমিন অ্যাকাউন্ট নেই" : "এই নামে কেউ নেই"} action={search ? <Btn onClick={() => setSearch("")}>খোঁজা মুছুন</Btn> : null} />
+        ) : (
+          <>
+            <div className={`k-th max-lg:hidden ${cols}`}>
+              <span>নাম</span>
+              <span>যোগাযোগ</span>
+              <span>রোল</span>
+              <span>শেষ লগইন</span>
+              <span>লগইন</span>
+              <span />
             </div>
+            {filtered.map((u) => {
+              const isSelf = u._id === currentUserId;
+              const active = u.isActive !== false;
+              const busy = busyId === u._id;
+              return (
+                <div key={u._id} className={`k-row ${cols}`} aria-busy={busy}>
+                  <Who name={u.fullName} sub={[isSelf && "আপনি", u.designation].filter(Boolean).join(", ") || "অ্যাডমিন"} />
+                  <div className="min-w-0 text-sm max-lg:order-1 max-lg:col-span-2">
+                    <div className="truncate">{u.email}</div>
+                    {u.phone && <div className="k-meta">{u.phone}</div>}
+                  </div>
+                  <div className="min-w-0 max-lg:order-2 max-lg:col-span-2">{isSelf ? <b className="font-semibold">{choiceLabel(choiceOf(u))}</b> : roleSelect(u, busy)}</div>
+                  <div className="text-sm text-ink-2 max-lg:order-3 max-lg:col-span-2">
+                    <span className="lg:hidden">শেষ লগইন: </span>
+                    {lastSeen(u.lastLogin)}
+                  </div>
+                  <span className="max-lg:hidden">
+                    <Chip tone={active ? "g" : ""}>{active ? "চালু" : "বন্ধ"}</Chip>
+                  </span>
+                  <span className="flex items-center gap-2">
+                    <span className="lg:hidden">
+                      <Chip tone={active ? "g" : ""}>{active ? "চালু" : "বন্ধ"}</Chip>
+                    </span>
+                    <MoreMenu
+                      label={`${u.fullName}: আরও কাজ`}
+                      items={[
+                        { icon: Pencil, label: "তথ্য এডিট করুন", disabled: busy, onSelect: () => openEditUser(u) },
+                        { icon: KeyRound, label: "পাসওয়ার্ড রিসেট করুন", disabled: busy, onSelect: () => handleReset(u) },
+                        !(isSelf && active) && { icon: active ? PowerOff : Power, label: active ? "অ্যাকাউন্ট বন্ধ করুন" : "অ্যাকাউন্ট চালু করুন", disabled: busy, onSelect: () => handleToggleActive(u) },
+                        !isSelf && { icon: Trash2, label: "অ্যাডমিন মুছে ফেলুন", danger: true, disabled: busy, onSelect: () => handleDelete(u) },
+                      ]}
+                    />
+                  </span>
+                </div>
+              );
+            })}
+          </>
+        )}
+      </section>
 
-            {/* Phone layout: one card per admin */}
-            <ul className={`md:hidden divide-y ${isLight ? "divide-slate-200" : "divide-slate-800/60"}`}>
-              {filtered.length === 0 ? (
-                <li className="p-8 text-center text-slate-500 font-medium text-xs">{emptyText}</li>
-              ) : (
-                filtered.map((u) => {
-                  const f = flagsOf(u);
-                  return (
-                    <li key={u._id} className={`p-4 space-y-3 ${f.active ? "" : "opacity-70"}`}>
-                      <div className="flex items-start justify-between gap-3">
-                        <div className="min-w-0">{nameBlock(u, f.isSelf)}</div>
-                        {rowActions(u, f)}
-                      </div>
-                      <div className={`text-[11px] space-y-0.5 ${muted}`}>
-                        {u.phone && <div className={`font-semibold ${isLight ? "text-slate-800" : "text-slate-200"}`}>{u.phone}</div>}
-                        <div className="break-all">{u.email}</div>
-                      </div>
-                      <div className="flex flex-wrap items-center gap-2">
-                        {roleSelect(u, f)}
-                        {activeToggle(u, f)}
-                      </div>
-                      <div className={`text-[10px] ${muted}`}>সর্বশেষ লগইন: {formatDate(u.lastLogin, true)}</div>
-                    </li>
-                  );
-                })
-              )}
-            </ul>
-          </div>
-        </>
-      )}
+      <h2 id="roles" className="k-h2 mb-2.5 mt-8 scroll-mt-6">
+        রোল ও অনুমতি
+      </h2>
+      <AdminRolesPanel roles={roles} setRoles={setRoles} roleId={roleId} onPick={pickRole} setRoleId={setRoleId} onDirty={setRoleDirty} showToast={showToast} confirm={confirm} onChanged={refreshRoles} />
+      <p className="k-meta mt-3 flex items-center gap-2">
+        <Lock className="size-4 shrink-0" /> কিছু মুছে ফেলা এবং অ্যাডমিন ও রোল বদলানো শুধু সুপার অ্যাডমিন পারেন।
+      </p>
 
       {showCreate && (
-        <div className="fixed inset-0 z-50 bg-black/70 backdrop-blur-xs flex items-center justify-center p-4 overflow-y-auto">
-          <div className={`border rounded-3xl p-6 sm:p-8 max-w-md w-full shadow-2xl space-y-5 my-8 ${isLight ? "bg-white border-slate-200 text-slate-900" : "bg-slate-900 border-slate-800 text-white"}`}>
-            <div className={`flex items-center justify-between border-b pb-3 ${isLight ? "border-slate-200" : "border-slate-800"}`}>
-              <h3 className="text-base font-bold">নতুন অ্যাডমিন অ্যাকাউন্ট</h3>
-              <button onClick={closeCreate} aria-label="বন্ধ করুন" className={`p-1 rounded-lg cursor-pointer ${isLight ? "text-slate-500 hover:bg-slate-100" : "text-slate-400 hover:text-white"}`}>
-                <X className="w-5 h-5" />
-              </button>
-            </div>
+        <Modal
+          title="নতুন অ্যাডমিন"
+          sub="ট্রেইনি ও ইনস্ট্রাক্টরের অ্যাকাউন্ট তাঁদের নিজের পেজ থেকে তৈরি হয়।"
+          width="max-w-xl"
+          onClose={closeCreate}
+          footer={
+            <>
+              <Btn onClick={closeCreate}>বাতিল</Btn>
+              <Btn v="p" type="submit" form="new-admin" disabled={creating}>
+                {creating ? "তৈরি হচ্ছে…" : "অ্যাডমিন যোগ করুন"}
+              </Btn>
+            </>
+          }
+        >
+          <form id="new-admin" onSubmit={handleCreate} className="grid gap-4 sm:grid-cols-2">
             {createError && (
-              <div role="alert" className={`p-3 rounded-xl border text-xs font-bold ${isLight ? "bg-rose-50 text-rose-800 border-rose-300" : "bg-rose-500/20 text-rose-300 border-rose-500/40"}`}>
+              <Note tone="r" role="alert" className="sm:col-span-2">
                 {createError}
-              </div>
+              </Note>
             )}
-            <form onSubmit={handleCreate} className="space-y-3.5 text-xs">
-              <div>
-                <label className={label}>পূর্ণ নাম *</label>
-                <input type="text" required minLength={2} value={form.fullName} onChange={(e) => setForm({ ...form, fullName: e.target.value })} className={field} />
-              </div>
-              <div>
-                <label className={label}>ইমেইল অ্যাড্রেস *</label>
-                <input type="email" required value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} placeholder="name@example.com" className={field} />
-              </div>
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className={label}>মোবাইল নম্বর</label>
-                  <input type="text" value={form.phone} onChange={(e) => setForm({ ...form, phone: e.target.value })} placeholder="01XXXXXXXXX" className={`${field} font-mono`} />
-                </div>
-                <div>
-                  <label className={label}>পাসওয়ার্ড</label>
-                  <input
-                    type="text"
-                    autoComplete="new-password"
-                    value={form.password}
-                    onChange={(e) => setForm({ ...form, password: e.target.value })}
-                    placeholder="খালি রাখলে স্বয়ংক্রিয়"
-                    className={`${field} font-mono`}
-                  />
-                </div>
-              </div>
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className={label}>রোল *</label>
-                  <select value={form.roleChoice} onChange={(e) => setForm({ ...form, roleChoice: e.target.value })} className={`${field} font-bold cursor-pointer`}>
-                    {roleOptions.map((o) => (
-                      <option key={o.value} value={o.value}>
-                        {o.label}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-                <div>
-                  <label className={label}>পদবী</label>
-                  <input type="text" value={form.designation} onChange={(e) => setForm({ ...form, designation: e.target.value })} placeholder="System Administrator" className={field} />
-                </div>
-              </div>
-              <p className={`text-[11px] leading-relaxed ${isLight ? "text-slate-500" : "text-slate-400"}`}>
-                একই ইমেইল দিয়ে ট্রেইনি বা ইনস্ট্রাক্টর অ্যাকাউন্ট থাকলে অ্যাডমিন তৈরি হবে না। রোলের অনুমতি “রোল ও পারমিশন” ট্যাবে ঠিক করা যায়।
-              </p>
-              <div className={`flex items-center justify-end gap-2.5 pt-3 border-t ${isLight ? "border-slate-200" : "border-slate-800"}`}>
-                <button type="button" onClick={closeCreate} className={`px-4 py-2 rounded-xl font-bold cursor-pointer ${isLight ? "bg-slate-100 hover:bg-slate-200 text-slate-700 border border-slate-300" : "bg-slate-800 text-slate-300 hover:bg-slate-700"}`}>
-                  বাতিল
-                </button>
-                <button type="submit" disabled={creating} className="px-5 py-2 rounded-xl bg-gradient-to-r from-amber-500 to-amber-600 text-slate-950 font-black shadow-md shadow-amber-500/20 cursor-pointer disabled:opacity-60">
-                  {creating ? "তৈরি হচ্ছে..." : "অ্যাকাউন্ট তৈরি করুন"}
-                </button>
-              </div>
-            </form>
-          </div>
-        </div>
+            <FormField label="পুরো নাম" required minLength={2} className="sm:col-span-2" value={form.fullName} onChange={(v) => setForm({ ...form, fullName: v })} />
+            <FormField label="ইমেইল" type="email" required value={form.email} onChange={(v) => setForm({ ...form, email: v })} placeholder="name@example.com" hint="এই ইমেইল দিয়ে লগইন করবেন।" />
+            <FormField label="মোবাইল নম্বর" type="tel" value={form.phone} onChange={(v) => setForm({ ...form, phone: v })} placeholder="01XXXXXXXXX" />
+            <FormField label="রোল" value={form.roleChoice} onChange={(v) => setForm({ ...form, roleChoice: v })} options={roleOptions.map((o) => [o.value, o.label])} />
+            <FormField label="পদবি" value={form.designation} onChange={(v) => setForm({ ...form, designation: v })} />
+            <FormField label="পাসওয়ার্ড" autoComplete="new-password" className="sm:col-span-2" value={form.password} onChange={(v) => setForm({ ...form, password: v })} hint="খালি রাখলে নিজে থেকে তৈরি হবে।" />
+          </form>
+        </Modal>
       )}
 
       {editingUser && (
-        <div className="fixed inset-0 z-50 bg-black/70 backdrop-blur-xs flex items-center justify-center p-4 overflow-y-auto">
-          <div className={`border rounded-3xl p-6 sm:p-8 max-w-md w-full shadow-2xl space-y-5 my-8 ${isLight ? "bg-white border-slate-200 text-slate-900" : "bg-slate-900 border-slate-800 text-white"}`}>
-            <div className={`flex items-center justify-between border-b pb-3 ${isLight ? "border-slate-200" : "border-slate-800"}`}>
-              <div>
-                <h3 className="text-base font-bold">ইউজার সেটিংস সম্পাদনা</h3>
-                <p className={`text-[11px] ${muted}`}>{editingUser.email}</p>
-              </div>
-              <button type="button" onClick={() => setEditingUser(null)} aria-label="বন্ধ করুন" className={`p-1 rounded-lg cursor-pointer ${isLight ? "text-slate-500 hover:bg-slate-100" : "text-slate-400 hover:text-white"}`}>
-                <X className="w-5 h-5" />
-              </button>
-            </div>
+        <Modal
+          title="অ্যাডমিনের তথ্য"
+          sub={editingUser.email}
+          width="max-w-xl"
+          onClose={() => setEditingUser(null)}
+          footer={
+            <>
+              <Btn onClick={() => setEditingUser(null)}>বাতিল</Btn>
+              <Btn v="p" type="submit" form="edit-admin" disabled={editSaving}>
+                {editSaving ? "সংরক্ষণ হচ্ছে…" : "সংরক্ষণ করুন"}
+              </Btn>
+            </>
+          }
+        >
+          <form id="edit-admin" onSubmit={handleSaveUserEdit} className="grid gap-4 sm:grid-cols-2">
             {editError && (
-              <div role="alert" className={`p-3 rounded-xl border text-xs font-bold ${isLight ? "bg-rose-50 text-rose-800 border-rose-300" : "bg-rose-500/20 text-rose-300 border-rose-500/40"}`}>
+              <Note tone="r" role="alert" className="sm:col-span-2">
                 {editError}
-              </div>
+              </Note>
             )}
-            <form onSubmit={handleSaveUserEdit} className="space-y-3.5 text-xs">
-              <div>
-                <label className={label}>পূর্ণ নাম *</label>
-                <input type="text" required minLength={2} value={editingUser.fullName} onChange={(e) => setEditingUser({ ...editingUser, fullName: e.target.value })} className={field} />
-              </div>
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className={label}>মোবাইল নম্বর</label>
-                  <input type="text" value={editingUser.phone} onChange={(e) => setEditingUser({ ...editingUser, phone: e.target.value })} placeholder="01XXXXXXXXX" className={`${field} font-mono`} />
-                </div>
-                <div>
-                  <label className={label}>পদবী</label>
-                  <input type="text" value={editingUser.designation} onChange={(e) => setEditingUser({ ...editingUser, designation: e.target.value })} placeholder="System Administrator" className={field} />
-                </div>
-              </div>
-              {!editingUser.isSelf && (
-                <div>
-                  <label className={label}>রোল ও পারমিশন</label>
-                  <select value={editingUser.roleChoice} onChange={(e) => setEditingUser({ ...editingUser, roleChoice: e.target.value })} className={`${field} font-bold cursor-pointer`}>
-                    {roleOptions.map((o) => (
-                      <option key={o.value} value={o.value}>
-                        {o.label}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-              )}
-              <div className={`flex items-center justify-end gap-2.5 pt-3 border-t ${isLight ? "border-slate-200" : "border-slate-800"}`}>
-                <button type="button" onClick={() => setEditingUser(null)} className={`px-4 py-2 rounded-xl font-bold cursor-pointer ${isLight ? "bg-slate-100 hover:bg-slate-200 text-slate-700 border border-slate-300" : "bg-slate-800 text-slate-300 hover:bg-slate-700"}`}>
-                  বাতিল
-                </button>
-                <button type="submit" disabled={editSaving} className="px-5 py-2 rounded-xl bg-gradient-to-r from-amber-500 to-amber-600 text-slate-950 font-black shadow-md shadow-amber-500/20 cursor-pointer disabled:opacity-60">
-                  {editSaving ? "সংরক্ষণ হচ্ছে..." : "পরিবর্তন সংরক্ষণ করুন"}
-                </button>
-              </div>
-            </form>
-          </div>
-        </div>
+            <FormField label="পুরো নাম" required minLength={2} className="sm:col-span-2" value={editingUser.fullName} onChange={(v) => setEditingUser({ ...editingUser, fullName: v })} />
+            <FormField label="মোবাইল নম্বর" type="tel" value={editingUser.phone} onChange={(v) => setEditingUser({ ...editingUser, phone: v })} />
+            <FormField label="পদবি" value={editingUser.designation} onChange={(v) => setEditingUser({ ...editingUser, designation: v })} />
+            <FormField
+              label="রোল"
+              className="sm:col-span-2"
+              disabled={editingUser.isSelf}
+              hint={editingUser.isSelf ? "নিজের রোল নিজে বদলানো যায় না।" : null}
+              value={editingUser.roleChoice}
+              onChange={(v) => setEditingUser({ ...editingUser, roleChoice: v })}
+              options={[
+                ...(roleOptions.some((o) => o.value === editingUser.roleChoice) ? [] : [[editingUser.roleChoice, LEGACY_LABEL[editingUser.roleChoice] || "(মুছে ফেলা রোল)"]]),
+                ...roleOptions.map((o) => [o.value, o.label]),
+              ]}
+            />
+          </form>
+        </Modal>
       )}
 
+      {/* One-time display of a generated password */}
       {passwordInfo && (
-        <div className="fixed inset-0 z-50 bg-black/70 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className={`border rounded-3xl p-6 max-w-md w-full shadow-2xl space-y-4 ${isLight ? "bg-white border-slate-200 text-slate-900" : "bg-slate-900 border-slate-800 text-white"}`}>
-            <h3 className="text-base font-bold">{passwordInfo.title}</h3>
-            <GeneratedPasswordBox password={passwordInfo.password} email={passwordInfo.email} isLight={isLight} onDone={() => setPasswordInfo(null)} />
-          </div>
-        </div>
+        <Modal title={passwordInfo.title} width="max-w-md" onClose={() => setPasswordInfo(null)}>
+          <GeneratedPasswordBox password={passwordInfo.password} email={passwordInfo.email} onDone={() => setPasswordInfo(null)} />
+        </Modal>
       )}
     </div>
   );

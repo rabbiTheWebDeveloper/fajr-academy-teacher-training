@@ -1,65 +1,59 @@
-import Link from "next/link";
-import { CreditCard, Lock, Clock } from "lucide-react";
-import { checkoutHref, formatAmount, formatDate, paymentStatusInfo, TONE_BADGE } from "./format";
+import { Clock, CreditCard, LockKeyhole } from "lucide-react";
+import { Btn, Chip } from "@/components/kit";
+import { checkoutHref, formatAmount, formatDate, paymentStatusInfo } from "./format";
 
 /**
- * Shown instead of class links / modules / materials while the trainee has not paid.
+ * Shown instead of class links, materials and results while the trainee has not paid.
  * `lastAttempt` is the trainee's most recent non-VALID payment (if any).
  */
-export default function PaymentRequiredCard({ courseId, lastAttempt = null, compact = false }) {
+export default function PaymentRequiredCard({ courseId, lastAttempt = null, history = true, className = "" }) {
   const pending = lastAttempt?.status === "PENDING";
-  const info = lastAttempt ? paymentStatusInfo(lastAttempt.status) : null;
+  const [label, tone] = lastAttempt ? paymentStatusInfo(lastAttempt.status) : [];
+  const Icon = pending ? Clock : LockKeyhole;
 
   return (
-    <div
-      className={`rounded-xl border border-amber-500/30 bg-slate-900 ${compact ? "p-5" : "p-6 sm:p-7"} space-y-4`}
-    >
-      <div className="flex items-start gap-3.5">
-        <div className="p-2.5 rounded-2xl bg-amber-500/15 border border-amber-500/40 text-amber-300 shrink-0">
-          {pending ? <Clock className="w-6 h-6" /> : <Lock className="w-6 h-6" />}
-        </div>
-        <div className="space-y-1">
-          <h2 className="text-base sm:text-lg font-black text-white">
-            {pending ? "আপনার পেমেন্ট যাচাই প্রক্রিয়াধীন" : "কোর্স ফি এখনো পরিশোধ করা হয়নি"}
-          </h2>
-          <p className="text-xs sm:text-sm text-slate-300 leading-relaxed">
+    <section className={`k-card k-pad ${className}`}>
+      <div className="flex items-start gap-4">
+        <span className="flex size-12 shrink-0 items-center justify-center rounded-xl bg-sun-soft text-sun-ink">
+          <Icon aria-hidden className="size-6" />
+        </span>
+        <div className="min-w-0">
+          <h2 className="k-h2">{pending ? "আপনার পেমেন্ট যাচাই হচ্ছে" : "কোর্স ফি এখনো দেওয়া হয়নি"}</h2>
+          <p className="mt-1 max-w-2xl text-ink-2">
             {pending
-              ? "পেমেন্ট গেটওয়ে থেকে নিশ্চিতকরণ এলে আপনার অ্যাক্সেস স্বয়ংক্রিয়ভাবে সক্রিয় হবে। কয়েক মিনিট পর পেজটি রিফ্রেশ করুন। টাকা কেটে গেলেও অ্যাক্সেস না পেলে হেল্পলাইনে ট্রানজেকশন আইডিসহ যোগাযোগ করুন।"
-              : "পেমেন্ট সম্পন্ন হলে লাইভ ক্লাসের লিংক, হোয়াটসঅ্যাপ গ্রুপ ও স্টাডি ম্যাটেরিয়াল সক্রিয় হবে।"}
+              ? "যাচাই শেষ হলে কোর্স নিজে থেকেই চালু হবে। কয়েক মিনিট পর পেজটি রিফ্রেশ করুন। টাকা কেটে গেছে কিন্তু কোর্স চালু হয়নি, এমন হলে TrxID-সহ হেল্পলাইনে জানান।"
+              : "ফি দিলেই ক্লাসের লিংক, WhatsApp গ্রুপ ও স্টাডি বুকস খুলে যাবে।"}
           </p>
         </div>
       </div>
 
       {lastAttempt && (
-        <div className="bg-slate-950 border border-slate-800 rounded-lg p-3.5 text-xs text-slate-300 flex flex-wrap items-center gap-x-3 gap-y-1.5">
-          <span className="text-slate-400">সর্বশেষ পেমেন্ট চেষ্টা:</span>
-          <span className="font-mono font-semibold text-white">{lastAttempt.tranId}</span>
+        <div className="mt-5 flex flex-wrap items-center gap-x-4 gap-y-1.5 rounded-[10px] bg-sunk px-4 py-3 text-sm">
+          <span className="text-ink-2">শেষ চেষ্টা</span>
+          <span className="font-semibold wrap-anywhere">{lastAttempt.tranId}</span>
           <span>{formatAmount(lastAttempt.amount, lastAttempt.currency)}</span>
-          <span className={`px-2 py-0.5 rounded-full border text-[10px] font-bold ${TONE_BADGE[info.tone]}`}>
-            {info.en} • {info.label}
-          </span>
-          {lastAttempt.createdAt && <span className="text-slate-500">{formatDate(lastAttempt.createdAt, { time: true })}</span>}
+          {lastAttempt.createdAt && <span className="text-ink-2">{formatDate(lastAttempt.createdAt, { time: true })}</span>}
+          <Chip tone={tone}>{label}</Chip>
         </div>
       )}
 
-      <div className="flex flex-wrap items-center gap-3">
-        <Link
-          href={checkoutHref(courseId)}
-          className="inline-flex items-center gap-2 px-5 py-3 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white font-semibold text-sm transition-colors"
-        >
-          <CreditCard className="w-4 h-4" /> {pending ? "আবার পেমেন্ট করুন" : "পেমেন্ট সম্পন্ন করুন"} →
-        </Link>
-        <Link href="/payments" className="text-xs font-medium text-slate-400 hover:text-white">
-          পেমেন্ট হিস্টোরি দেখুন
-        </Link>
+      <div className="mt-5 flex flex-wrap items-center gap-2.5">
+        <Btn v="gold" size="lg" icon={CreditCard} href={checkoutHref(courseId)}>
+          {pending ? "আবার পেমেন্ট করুন" : "কোর্স ফি দিন"}
+        </Btn>
+        {history && (
+          <Btn v="q" href="/payments">
+            আগের পেমেন্ট দেখুন
+          </Btn>
+        )}
       </div>
-    </div>
+    </section>
   );
 }
 
 /**
  * Latest non-VALID payment for the course the card asks the trainee to pay for
- * (payments without a course code — older registrations — count as that course).
+ * (payments without a course code, from older registrations, count as that course).
  */
 export function latestUnpaidAttempt(payments = [], courseId = "") {
   return payments.find((p) => p.status !== "VALID" && (!courseId || !p.courseId || p.courseId === courseId)) || null;

@@ -1,19 +1,13 @@
-'use client';
+"use client";
 
-import React, { useState } from "react";
+import { useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import Link from "next/link";
-import {
-  AlertCircle,
-  ArrowRight,
-  CheckCircle2,
-  CreditCard,
-  LogIn,
-  Mail,
-  ShieldCheck,
-  UserCheck,
-} from "lucide-react";
-import { Alert, AuthCard, Field, PasswordField, SubmitButton, SUPPORT_URL } from "./AuthUI";
+import { AlertCircle, CheckCircle2, CreditCard, ShieldCheck, UserCheck } from "lucide-react";
+import FormField from "@/components/panel/FormField";
+import PasswordField from "@/components/kit/PasswordField";
+import { Btn } from "@/components/kit";
+import { Alert, AuthPage, SubmitButton, SUPPORT_URL } from "./AuthUI";
 
 const DEV_ACCOUNTS = [
   { label: "Trainee", id: "teacher.men@fajracademy.io", pw: "Fajr@Teacher2026" },
@@ -96,75 +90,59 @@ export default function LoginForm() {
       if (data.isUnpaid) {
         setUnpaidInfo({ tranId: data.tranId, email: data.email, message: data.message });
       } else {
-        setErrorMsg(data.message || "লগইন ব্যর্থ হয়েছে। অনুগ্রহ করে তথ্য পুনরায় যাচাই করুন।");
+        setErrorMsg(data.message || "লগইন হয়নি। ইমেইল বা নম্বর আর পাসওয়ার্ড দেখে আবার চেষ্টা করুন।");
       }
     } catch {
-      setErrorMsg("নেটওয়ার্ক সংযোগ ত্রুটি। দয়া করে আপনার ইন্টারনেট চেক করে আবার চেষ্টা করুন।");
+      setErrorMsg("সার্ভারের সাথে সংযোগ করা যায়নি। ইন্টারনেট দেখে আবার চেষ্টা করুন।");
     }
     setLoading(false);
   };
 
   return (
-    <AuthCard
-      icon={LogIn}
-      title="অ্যাকাউন্টে লগইন করুন"
-      subtitle="আপনার ইমেইল বা মোবাইল নম্বর এবং পাসওয়ার্ড দিয়ে প্রবেশ করুন"
-    >
-      {errorMsg ? <Alert icon={AlertCircle}>{errorMsg}</Alert> : null}
+    <AuthPage title="লগইন করুন" subtitle="ট্রেইনি, ইনস্ট্রাক্টর ও অ্যাডমিন, সবার জন্য একই পেজ">
+      {errorMsg && <Alert icon={AlertCircle}>{errorMsg}</Alert>}
 
-      {resetParam === "success" && !errorMsg ? (
-        <Alert tone="success" icon={CheckCircle2} title="পাসওয়ার্ড পরিবর্তন হয়েছে">
-          এখন আপনার নতুন পাসওয়ার্ড দিয়ে লগইন করুন।
+      {resetParam === "success" && !errorMsg && (
+        <Alert tone="success" icon={CheckCircle2} title="পাসওয়ার্ড বদলানো হয়েছে">
+          এখন নতুন পাসওয়ার্ড দিয়ে লগইন করুন।
         </Alert>
-      ) : null}
-
-      {redirectParam.startsWith("/admin") ? (
-        <Alert tone="warning" icon={ShieldCheck} title="অ্যাডমিন এক্সেস সংরক্ষিত">
-          প্রশাসনিক প্যানেল দেখতে অনুগ্রহ করে আপনার অ্যাডমিন অ্যাকাউন্টে লগইন করুন।
+      )}
+      {redirectParam.startsWith("/admin") && (
+        <Alert tone="info" icon={ShieldCheck}>
+          অ্যাডমিন প্যানেল দেখতে অ্যাডমিন অ্যাকাউন্টে লগইন করুন।
         </Alert>
-      ) : null}
-
-      {redirectParam.startsWith("/instructor") ? (
-        <Alert tone="info" icon={UserCheck} title="ইনস্ট্রাক্টর কনসোল এক্সেস">
-          ক্লাস মূল্যায়ন ও ট্রেইনার কনসোল দেখতে ইনস্ট্রাক্টর অ্যাকাউন্টে লগইন করুন।
+      )}
+      {redirectParam.startsWith("/instructor") && (
+        <Alert tone="info" icon={UserCheck}>
+          ইনস্ট্রাক্টর প্যানেল দেখতে ইনস্ট্রাক্টর অ্যাকাউন্টে লগইন করুন।
         </Alert>
-      ) : null}
-
-      {reasonParam === "session_expired" ? (
+      )}
+      {reasonParam === "session_expired" && (
         <Alert tone="warning" icon={AlertCircle}>
-          আপনার পূর্ববর্তী সেশনের মেয়াদ শেষ হয়েছে। পুনরায় লগইন করুন।
+          অনেকক্ষণ হয়ে গেছে, তাই আবার লগইন করতে হবে।
         </Alert>
-      ) : null}
-
-      {reasonParam === "account_disabled" ? (
-        <Alert icon={AlertCircle}>
-          এই অ্যাডমিন অ্যাকাউন্টটি নিষ্ক্রিয় করা হয়েছে বা আর নেই। সুপার-অ্যাডমিনের সাথে যোগাযোগ করুন।
-        </Alert>
-      ) : null}
-
+      )}
+      {reasonParam === "account_disabled" && (
+        <Alert icon={AlertCircle}>এই অ্যাডমিন অ্যাকাউন্টটি বন্ধ করা হয়েছে বা আর নেই। সুপার অ্যাডমিনের সাথে যোগাযোগ করুন।</Alert>
+      )}
       {/* Returned from the gateway after a verified payment */}
-      {paymentParam === "success" ? (
-        <Alert tone="success" icon={CheckCircle2}>
-          পেমেন্ট সফলভাবে যাচাই হয়েছে! আপনার ইমেইল ও রেজিস্ট্রেশনের পাসওয়ার্ড দিয়ে লগইন করুন।
+      {paymentParam === "success" && (
+        <Alert tone="success" icon={CheckCircle2} title="পেমেন্ট সফল হয়েছে">
+          ভর্তির সময় দেওয়া ইমেইল ও পাসওয়ার্ড দিয়ে লগইন করুন।
         </Alert>
-      ) : null}
-
-      {unpaidInfo ? (
-        <Alert tone="warning" icon={CreditCard} title="পেমেন্ট পেন্ডিং রয়েছে!">
-          <p className="text-slate-300">{unpaidInfo.message}</p>
-          <Link
-            href={`/payment/ssl-checkout?email=${encodeURIComponent(unpaidInfo.email || "")}`}
-            className="mt-3 flex w-full items-center justify-center gap-2 rounded-lg bg-gradient-to-r from-amber-400 to-amber-600 py-2.5 text-xs font-black text-slate-950 shadow-md transition-all hover:brightness-110"
-          >
-            কোর্স ফি পরিশোধ করুন <ArrowRight className="h-3.5 w-3.5" />
-          </Link>
+      )}
+      {unpaidInfo && (
+        <Alert tone="warning" icon={CreditCard} title="কোর্স ফি এখনো বাকি">
+          {unpaidInfo.message}
+          <Btn v="gold" href={`/payment/ssl-checkout?email=${encodeURIComponent(unpaidInfo.email || "")}`} className="mt-3 w-full">
+            কোর্স ফি দিন
+          </Btn>
         </Alert>
-      ) : null}
+      )}
 
       <form onSubmit={handleSubmit} className="space-y-4">
-        <Field
-          label="ইমেইল অথবা মোবাইল নম্বর"
-          icon={Mail}
+        <FormField
+          label="ইমেইল বা মোবাইল নম্বর"
           type="text"
           name="identifier"
           autoComplete="username"
@@ -172,72 +150,60 @@ export default function LoginForm() {
           spellCheck={false}
           required
           value={identifier}
-          onChange={(e) => setIdentifier(e.target.value)}
-          placeholder="017xxxxxxxx বা you@example.com"
+          onChange={setIdentifier}
+          placeholder="017XXXXXXXX"
         />
-
-        <PasswordField
-          label="পাসওয়ার্ড"
-          name="password"
-          autoComplete="current-password"
-          required
-          value={password}
-          onChange={(e) => setPassword(e.target.value)}
-          placeholder="••••••••"
-          labelRight={
-            <Link
-              href="/forgot-password"
-              className="text-[11px] sm:text-xs font-bold text-amber-400 hover:text-amber-300 hover:underline transition-colors"
-            >
-              পাসওয়ার্ড ভুলে গেছেন?
-            </Link>
-          }
-        />
-
-        <SubmitButton loading={loading} loadingText="যাচাই করা হচ্ছে...">
-          লগইন করুন <ArrowRight className="h-4 w-4 stroke-[2.5]" />
+        <div className="relative">
+          <PasswordField label="পাসওয়ার্ড" name="password" autoComplete="current-password" required value={password} onChange={setPassword} />
+          <Link href="/forgot-password" className="absolute right-0 top-0 text-sm font-semibold text-brand hover:underline">
+            ভুলে গেছেন?
+          </Link>
+        </div>
+        <SubmitButton loading={loading} loadingText="লগইন হচ্ছে…">
+          লগইন করুন
         </SubmitButton>
       </form>
 
       {/* Development quick-fill (never rendered in production builds) */}
-      {isDev ? (
-        <div className="mt-5 rounded-xl border border-dashed border-white/10 p-3">
-          <p className="mb-2 text-[10px] font-bold uppercase tracking-wider text-slate-500">
-            Dev quick fill · local seed only
-          </p>
-          <div className="grid grid-cols-3 gap-1.5">
-            {DEV_ACCOUNTS.map((acc) => (
-              <button
-                key={acc.label}
-                type="button"
-                onClick={() => {
-                  setErrorMsg("");
-                  setUnpaidInfo(null);
-                  setIdentifier(acc.id);
-                  setPassword(acc.pw);
-                }}
-                className="rounded-md border border-white/10 bg-white/5 py-1.5 text-[11px] font-semibold text-slate-300 transition-colors hover:bg-white/10 cursor-pointer"
-              >
-                {acc.label}
-              </button>
-            ))}
-          </div>
+      {isDev && (
+        <div className="mt-5 flex flex-wrap items-center gap-2 text-sm text-ink-3">
+          Dev:
+          {DEV_ACCOUNTS.map((acc) => (
+            <button
+              key={acc.label}
+              type="button"
+              onClick={() => {
+                setErrorMsg("");
+                setUnpaidInfo(null);
+                setIdentifier(acc.id);
+                setPassword(acc.pw);
+              }}
+              className="cursor-pointer underline hover:text-ink"
+            >
+              {acc.label}
+            </button>
+          ))}
         </div>
-      ) : null}
+      )}
 
-      <div className="mt-6 flex items-center justify-between border-t border-white/10 pt-5 text-xs">
-        <Link href="/#register" className="font-bold text-emerald-400 hover:text-emerald-300 transition-colors">
-          নতুন আবেদন করুন
-        </Link>
-        <a
-          href={SUPPORT_URL}
-          target="_blank"
-          rel="noopener noreferrer"
-          className="font-bold text-slate-300 hover:text-white hover:underline transition-colors"
-        >
-          সাপোর্ট হেল্পলাইন
-        </a>
-      </div>
-    </AuthCard>
+      <dl className="mt-7 space-y-2.5 border-t border-line pt-5">
+        <div className="flex justify-between gap-4">
+          <dt>এখনো ভর্তি হননি?</dt>
+          <dd>
+            <Link href="/#register" className="font-semibold text-brand hover:underline">
+              ভর্তি ফর্ম
+            </Link>
+          </dd>
+        </div>
+        <div className="flex justify-between gap-4">
+          <dt>লগইনে সমস্যা?</dt>
+          <dd>
+            <a href={SUPPORT_URL} target="_blank" rel="noopener noreferrer" className="font-semibold text-brand hover:underline">
+              হেল্পলাইনে জানান
+            </a>
+          </dd>
+        </div>
+      </dl>
+    </AuthPage>
   );
 }

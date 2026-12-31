@@ -30,13 +30,15 @@ export default async function TOTDashboardPage({ searchParams }) {
 
   const names = courseNameMap(catalog, data.courses);
 
+  const now = new Date().getTime();
+
   return (
     <DashboardClient
+      now={now}
       user={data.user}
       paid={data.paid}
       courses={data.courses}
       participants={data.participants}
-      materials={data.materials}
       payments={withCourseNames(data.payments, names)}
       evaluation={data.evaluation}
       notices={data.notices}

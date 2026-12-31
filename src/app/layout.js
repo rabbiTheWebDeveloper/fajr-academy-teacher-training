@@ -2,10 +2,22 @@ import localFont from "next/font/local";
 import "./globals.css";
 import { BASE_URL } from "@/constant";
 
-const banglaFont = localFont({
-  src: "../../public/Li Ador Noirrit Regular.ttf",
-  variable: "--font-bangla",
+// Anek Bangla (SIL Open Font License), one variable file per script. Real weights 100-800, so bold
+// Bangla is drawn bold instead of being smeared by the browser. The two families are joined into
+// one stack, --font-bangla, in globals.css.
+const anekBangla = localFont({
+  src: "../fonts/AnekBangla-bengali.woff2",
+  weight: "100 800",
+  variable: "--font-anek-bn",
   display: "swap",
+  adjustFontFallback: false,
+});
+const anekLatin = localFont({
+  src: "../fonts/AnekBangla-latin.woff2",
+  weight: "100 800",
+  variable: "--font-anek-latin",
+  display: "swap",
+  adjustFontFallback: false,
 });
 
 const SITE_URL = `https://${BASE_URL}`;
@@ -113,7 +125,7 @@ export default function RootLayout({ children }) {
   return (
     <html
       lang="bn"
-      className={`${banglaFont.variable} h-full antialiased`}
+      className={`${anekLatin.variable} ${anekBangla.variable} h-full antialiased`}
     >
       <body className="min-h-full flex flex-col">{children}</body>
     </html>

@@ -4,7 +4,7 @@ import { getSessionUser } from "@/lib/auth";
 import AdminLayoutClient from "./AdminLayoutClient";
 import { AdminThemeProvider } from "./AdminThemeContext";
 import { AdminAccessProvider } from "./AdminAccessContext";
-import { getAdminAccess } from "./_shared/server";
+import { getAdminAccess, getWaitingCounts } from "./_shared/server";
 import "@/components/panel/panel-theme.css";
 
 export const metadata = {
@@ -13,12 +13,12 @@ export const metadata = {
 };
 
 // viewportFit "cover" lets the panel draw edge to edge and use the iPhone notch / home-bar insets
-// (env(safe-area-inset-*)); themeColor tints the mobile browser bar to match the gradient header.
+// (env(safe-area-inset-*)); themeColor tints the mobile browser bar to match the canvas.
 export const viewport = {
   width: "device-width",
   initialScale: 1,
   viewportFit: "cover",
-  themeColor: "#6d4ae8",
+  themeColor: "#eff2f8",
 };
 
 export const dynamic = "force-dynamic";
@@ -58,10 +58,13 @@ export default async function AdminLayout({ children }) {
   // shadcn's sidebar remembers open/collapsed in a cookie; read it so the first paint matches.
   const defaultOpen = (await cookies()).get("sidebar_state")?.value !== "false";
 
+  // Gold badges in the menu: payments to verify and leads to call today.
+  const waiting = await getWaitingCounts(access);
+
   return (
     <AdminThemeProvider>
       <AdminAccessProvider access={access}>
-        <AdminLayoutClient adminUser={adminUser} defaultOpen={defaultOpen}>
+        <AdminLayoutClient adminUser={adminUser} waiting={waiting} defaultOpen={defaultOpen}>
           {children}
         </AdminLayoutClient>
       </AdminAccessProvider>

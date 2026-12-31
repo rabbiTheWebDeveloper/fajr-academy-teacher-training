@@ -23,6 +23,20 @@ export const LEAD_STATUSES = [
   "lost",
 ];
 
+/** Nothing left to do for these. */
+export const CLOSED_LEAD_STATUSES = ["converted", "not_interested", "lost"];
+
+const DHAKA_OFFSET_MS = 6 * 60 * 60 * 1000;
+
+/** Last millisecond of today in Bangladesh. */
+export function endOfTodayDhaka(now = Date.now()) {
+  const local = new Date(now + DHAKA_OFFSET_MS);
+  return new Date(Date.UTC(local.getUTCFullYear(), local.getUTCMonth(), local.getUTCDate() + 1) - DHAKA_OFFSET_MS - 1);
+}
+
+/** Order of the call list: whom to phone first. queryAdminLeads sorts by the same groups. */
+export const LEAD_GROUPS = ["due", "fresh", "later", "open", "closed"];
+
 export const LEAD_STATUS_META = {
   new: { label: "নতুন লিড", en: "New", tone: "sky" },
   contacted: { label: "যোগাযোগ করা হয়েছে", en: "Contacted", tone: "indigo" },

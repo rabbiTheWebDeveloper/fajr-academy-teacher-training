@@ -1,10 +1,11 @@
-'use client';
+"use client";
 
-import React, { useEffect, useState } from "react";
-import Link from "next/link";
+import { useEffect, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
-import { AlertCircle, ArrowRight, LinkIcon, ShieldCheck } from "lucide-react";
-import { Alert, AuthCard, PasswordField, SubmitButton } from "./AuthUI";
+import { AlertCircle } from "lucide-react";
+import PasswordField from "@/components/kit/PasswordField";
+import { Btn, bn } from "@/components/kit";
+import { Alert, AuthPage, SubmitButton } from "./AuthUI";
 
 const MIN_LENGTH = 6; // keep in sync with MIN_PASSWORD_LENGTH in src/lib/password.js
 
@@ -48,11 +49,11 @@ export default function ResetPasswordForm() {
 
     const next = password.trim();
     if (next.length < MIN_LENGTH) {
-      setErrorMsg(`পাসওয়ার্ড কমপক্ষে ${MIN_LENGTH} অক্ষরের হতে হবে।`);
+      setErrorMsg(`পাসওয়ার্ড কমপক্ষে ${bn(MIN_LENGTH)} অক্ষরের হতে হবে।`);
       return;
     }
     if (next !== confirm.trim()) {
-      setErrorMsg("দুটি পাসওয়ার্ড মিলছে না। অনুগ্রহ করে আবার লিখুন।");
+      setErrorMsg("দুটি পাসওয়ার্ড মিলছে না। আবার লিখুন।");
       return;
     }
 
@@ -74,58 +75,29 @@ export default function ResetPasswordForm() {
         setInvalidMsg(data.message || "");
         setStatus("invalid");
       } else {
-        setErrorMsg(data.message || "পাসওয়ার্ড পরিবর্তন করা যায়নি। অনুগ্রহ করে আবার চেষ্টা করুন।");
+        setErrorMsg(data.message || "পাসওয়ার্ড বদলানো যায়নি। আবার চেষ্টা করুন।");
       }
     } catch {
-      setErrorMsg("নেটওয়ার্ক সংযোগ ত্রুটি। দয়া করে আপনার ইন্টারনেট চেক করে আবার চেষ্টা করুন।");
+      setErrorMsg("সার্ভারের সাথে সংযোগ করা যায়নি। ইন্টারনেট দেখে আবার চেষ্টা করুন।");
     }
     setLoading(false);
   };
 
-  if (status === "checking") {
-    return (
-      <AuthCard icon={ShieldCheck} title="লিংক যাচাই করা হচ্ছে" subtitle="অনুগ্রহ করে কয়েক সেকেন্ড অপেক্ষা করুন...">
-        <div className="flex justify-center py-4">
-          <span className="h-7 w-7 animate-spin rounded-full border-2 border-amber-400 border-t-transparent" />
-        </div>
-      </AuthCard>
-    );
-  }
+  if (status === "checking") return <AuthPage title="লিংক দেখা হচ্ছে…" subtitle="কয়েক সেকেন্ড লাগবে।" />;
 
   if (status === "invalid") {
     return (
-      <AuthCard
-        icon={LinkIcon}
-        title="লিংকটি আর কার্যকর নেই"
-        subtitle={
-          invalidMsg ||
-          "এই রিসেট লিংকটি সঠিক নয় অথবা এর মেয়াদ শেষ হয়ে গেছে। অনুগ্রহ করে নতুন লিংকের জন্য আবার অনুরোধ করুন।"
-        }
-      >
-        <Link
-          href="/forgot-password"
-          className="flex w-full items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-amber-400 via-amber-500 to-amber-600 py-3.5 text-sm font-black text-slate-950 shadow-lg shadow-amber-950/50 transition-all hover:brightness-110"
-        >
-          নতুন রিসেট লিংক নিন <ArrowRight className="h-4 w-4 stroke-[2.5]" />
-        </Link>
-        <Link
-          href="/login"
-          className="mt-5 block text-center text-xs font-bold text-slate-300 hover:text-white transition-colors"
-        >
-          লগইন পেজে ফিরে যান
-        </Link>
-      </AuthCard>
+      <AuthPage back title="লিংকটি আর কাজ করছে না" subtitle={invalidMsg || "লিংকের সময় শেষ হয়ে গেছে বা লিংকটি ঠিক নয়। নতুন একটি লিংক নিন।"}>
+        <Btn v="p" size="lg" href="/forgot-password" className="w-full">
+          নতুন লিংক নিন
+        </Btn>
+      </AuthPage>
     );
   }
 
   return (
-    <AuthCard
-      icon={ShieldCheck}
-      title="নতুন পাসওয়ার্ড সেট করুন"
-      subtitle="এমন একটি পাসওয়ার্ড দিন যা আপনি সহজে মনে রাখতে পারবেন কিন্তু অন্যরা অনুমান করতে পারবে না।"
-    >
-      {errorMsg ? <Alert icon={AlertCircle}>{errorMsg}</Alert> : null}
-
+    <AuthPage back title="নতুন পাসওয়ার্ড দিন" subtitle="মনে রাখতে পারবেন, কিন্তু অন্য কেউ আন্দাজ করতে পারবে না, এমন কিছু দিন।">
+      {errorMsg && <Alert icon={AlertCircle}>{errorMsg}</Alert>}
       <form onSubmit={handleSubmit} className="space-y-4">
         <PasswordField
           label="নতুন পাসওয়ার্ড"
@@ -136,32 +108,14 @@ export default function ResetPasswordForm() {
           minLength={MIN_LENGTH}
           maxLength={128}
           value={password}
-          onChange={(e) => setPassword(e.target.value)}
-          placeholder="••••••••"
-          hint={`কমপক্ষে ${MIN_LENGTH} অক্ষর`}
+          onChange={setPassword}
+          hint={`কমপক্ষে ${bn(MIN_LENGTH)} অক্ষর`}
         />
-        <PasswordField
-          label="পাসওয়ার্ড নিশ্চিত করুন"
-          name="confirm-password"
-          autoComplete="new-password"
-          required
-          maxLength={128}
-          value={confirm}
-          onChange={(e) => setConfirm(e.target.value)}
-          placeholder="••••••••"
-        />
-
-        <SubmitButton loading={loading} loadingText="সংরক্ষণ করা হচ্ছে...">
-          পাসওয়ার্ড পরিবর্তন করুন <ArrowRight className="h-4 w-4 stroke-[2.5]" />
+        <PasswordField label="আবার লিখুন" name="confirm-password" autoComplete="new-password" required maxLength={128} value={confirm} onChange={setConfirm} />
+        <SubmitButton loading={loading} loadingText="সংরক্ষণ হচ্ছে…">
+          নতুন পাসওয়ার্ড রাখুন
         </SubmitButton>
       </form>
-
-      <Link
-        href="/login"
-        className="mt-6 block text-center text-xs font-bold text-slate-300 hover:text-white transition-colors"
-      >
-        লগইন পেজে ফিরে যান
-      </Link>
-    </AuthCard>
+    </AuthPage>
   );
 }

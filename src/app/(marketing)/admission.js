@@ -94,20 +94,6 @@ export function formatEnrollmentDateBn(value) {
 }
 
 /**
- * Splits remaining ms into { days, hours, minutes, seconds } (all >= 0).
- */
-export function countdownParts(targetMs, nowMs) {
-  const diff = Math.max(0, (Number(targetMs) || 0) - (Number(nowMs) || 0))
-  return {
-    diff,
-    days: Math.floor(diff / 86400000),
-    hours: Math.floor((diff % 86400000) / 3600000),
-    minutes: Math.floor((diff % 3600000) / 60000),
-    seconds: Math.floor((diff % 60000) / 1000),
-  }
-}
-
-/**
  * Admission mode + live enrollment window state from public settings.
  *
  *   mode          : 'open' | 'waitlist' | 'closed'

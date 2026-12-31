@@ -1,3 +1,4 @@
+import { withLiveEnrolment } from "@/service/course-service";
 import LiveClient from "./LiveClient";
 import { DB_ERROR_MESSAGE, loadPublishedCourses, requireInstructorPage } from "../../_shared/server";
 
@@ -12,7 +13,7 @@ export default async function InstructorLivePage() {
   let courses = [];
   let loadError = null;
   try {
-    const docs = await loadPublishedCourses();
+    const docs = await withLiveEnrolment(await loadPublishedCourses());
     courses = docs.map((c) => ({
       _id: c._id,
       courseId: c.courseId,
@@ -30,6 +31,10 @@ export default async function InstructorLivePage() {
       maxSeats: c.maxSeats ?? null,
       curriculum: (c.curriculum || []).map((m) => ({
         moduleNo: m.moduleNo,
+        sessionBadge: m.sessionBadge || "",
+        meetLink: m.meetLink || "",
+        recordingUrl: m.recordingUrl || "",
+        sessionStatus: m.sessionStatus || "",
         title: m.title,
         trainerName: m.trainerName || "",
         liveDate: m.liveDate || "",
@@ -42,5 +47,6 @@ export default async function InstructorLivePage() {
     loadError = DB_ERROR_MESSAGE;
   }
 
-  return <LiveClient initialCourses={courses} loadError={loadError} />;
+  const now = new Date().getTime();
+  return <LiveClient initialCourses={courses} now={now} loadError={loadError} />;
 }

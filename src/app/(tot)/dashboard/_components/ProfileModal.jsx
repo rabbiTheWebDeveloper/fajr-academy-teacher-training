@@ -2,11 +2,11 @@
 
 import { useState } from "react";
 import Link from "next/link";
-import { Sparkles, AlertCircle, Loader2, X } from "lucide-react";
-import { BLOOD_GROUPS, QURAN_SKILLS, ENGLISH_SKILLS, fromBnDigits } from "../../_shared/format";
-
-const inputCls =
-"w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-white focus:outline-none focus:border-indigo-500 disabled:opacity-60";
+import { AlertCircle } from "lucide-react";
+import Modal from "@/components/panel/Modal";
+import FormField from "@/components/panel/FormField";
+import { Btn, Note } from "@/components/kit";
+import { BLOOD_GROUPS, QURAN_SKILLS, ENGLISH_SKILLS, fromBnDigits, traineeIdOf } from "../../_shared/format";
 
 /** 01XXXXXXXXX from "+880 1X…", "8801X…", Bengali digits, spaces or dashes. */
 function normalizePhone(value) {
@@ -15,10 +15,11 @@ function normalizePhone(value) {
   return digits;
 }
 
-/** Keep a legacy stored value selectable instead of silently replacing it. */
-function withCurrent(options, current) {
-  if (!current || options.some((o) => o.value === current)) return options;
-  return [...options, { value: current, label: `${current} (পূর্বে সংরক্ষিত)` }];
+/** [[value, text]] for a select; a legacy stored value stays selectable instead of being replaced silently. */
+function choices(options, current, chosen) {
+  const list = options.map((o) => [o.value, o.label]);
+  if (current && !options.some((o) => o.value === current)) list.push([current, `${current} (আগের তথ্য)`]);
+  return chosen ? list : [["", "বেছে নিন"], ...list];
 }
 
 /**
@@ -39,7 +40,7 @@ export default function ProfileModal({ user, onClose, onSaved }) {
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState(null); // { message, login }
 
-  const update = (key) => (e) => setForm((f) => ({ ...f, [key]: e.target.value }));
+  const field = (key) => ({ value: form[key], onChange: (v) => setForm((f) => ({ ...f, [key]: v })), disabled: saving });
 
   const handleSubmit = async (e) => {
     e.preventDefault();
@@ -99,183 +100,42 @@ export default function ProfileModal({ user, onClose, onSaved }) {
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4" role="dialog" aria-modal="true" aria-labelledby="profile-modal-title">
-      <div className="fixed inset-0 bg-black/80 backdrop-blur-md" onClick={close} />
-
-      <div className="relative z-10 w-full max-w-lg bg-slate-900 border border-slate-800 rounded-3xl p-6 sm:p-8 shadow-2xl space-y-5 max-h-[90vh] overflow-y-auto">
-        <div className="flex items-center justify-between pb-3 border-b border-slate-800">
-          <div className="flex items-center gap-2">
-            <Sparkles className="w-4 h-4 text-indigo-300" />
-            <h3 id="profile-modal-title" className="text-base font-bold text-white">
-              টিচার প্রোফাইল তথ্য আপডেট
-            </h3>
-          </div>
-          <button type="button" onClick={close} aria-label="বন্ধ করুন" className="p-1 rounded-lg text-slate-400 hover:text-white">
-            <X className="w-4 h-4" />
-          </button>
-        </div>
-
-        <form onSubmit={handleSubmit} className="space-y-4 text-xs" noValidate>
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            <div>
-              <label htmlFor="pf-phone" className="text-slate-300 font-semibold block mb-1">
-                মোবাইল নম্বর:
-              </label>
-              <input
-                id="pf-phone"
-                type="tel"
-                inputMode="tel"
-                value={form.phone}
-                onChange={update("phone")}
-                placeholder="01XXXXXXXXX"
-                disabled={saving}
-                className={inputCls}
-              />
-            </div>
-            <div>
-              <label htmlFor="pf-emergency" className="text-slate-300 font-semibold block mb-1">
-                জরুরি যোগাযোগ নম্বর:
-              </label>
-              <input
-                id="pf-emergency"
-                type="tel"
-                inputMode="tel"
-                value={form.emergencyContactNumber}
-                onChange={update("emergencyContactNumber")}
-                placeholder="ঐচ্ছিক"
-                disabled={saving}
-                className={inputCls}
-              />
-            </div>
-          </div>
-
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            <div>
-              <label htmlFor="pf-blood" className="text-slate-300 font-semibold block mb-1">
-                রক্তের গ্রুপ:
-              </label>
-              <select id="pf-blood" value={form.bloodGroup} onChange={update("bloodGroup")} disabled={saving} className={inputCls}>
-                <option value="">নির্বাচন করুন</option>
-                {BLOOD_GROUPS.map((g) => (
-                  <option key={g} value={g}>
-                    {g}
-                  </option>
-                ))}
-              </select>
-            </div>
-            <div>
-              <span className="text-slate-300 font-semibold block mb-1">নিজস্ব ল্যাপটপ / কম্পিউটার:</span>
-              <div className="flex items-center gap-4 pt-2">
-                {[
-                  { value: "yes", label: "হ্যাঁ, আছে" },
-                  { value: "no", label: "না, সহায়তা প্রয়োজন" },
-                ].map((o) => (
-                  <label key={o.value} className="flex items-center gap-2 cursor-pointer">
-                    <input
-                      type="radio"
-                      name="laptop"
-                      value={o.value}
-                      checked={form.hasLaptop === o.value}
-                      onChange={update("hasLaptop")}
-                      disabled={saving}
-                      className="accent-indigo-500"
-                    />
-                    <span>{o.label}</span>
-                  </label>
-                ))}
-              </div>
-            </div>
-          </div>
-
-          <div>
-            <label htmlFor="pf-quran" className="text-slate-300 font-semibold block mb-1">
-              কুরআন তিলাওয়াত দক্ষতা:
-            </label>
-            <select id="pf-quran" value={form.quranSkill} onChange={update("quranSkill")} disabled={saving} className={inputCls}>
-              {!form.quranSkill && <option value="">নির্বাচন করুন</option>}
-              {withCurrent(QURAN_SKILLS, user.quranSkill).map((o) => (
-                <option key={o.value} value={o.value}>
-                  {o.label}
-                </option>
-              ))}
-            </select>
-          </div>
-
-          <div>
-            <label htmlFor="pf-english" className="text-slate-300 font-semibold block mb-1">
-              ইংরেজি যোগাযোগ দক্ষতা:
-            </label>
-            <select id="pf-english" value={form.englishSkill} onChange={update("englishSkill")} disabled={saving} className={inputCls}>
-              {!form.englishSkill && <option value="">নির্বাচন করুন</option>}
-              {withCurrent(ENGLISH_SKILLS, user.englishSkill).map((o) => (
-                <option key={o.value} value={o.value}>
-                  {o.label}
-                </option>
-              ))}
-            </select>
-          </div>
-
-          <div>
-            <label htmlFor="pf-education" className="text-slate-300 font-semibold block mb-1">
-              শিক্ষাগত যোগ্যতা:
-            </label>
-            <input
-              id="pf-education"
-              type="text"
-              maxLength={120}
-              value={form.education}
-              onChange={update("education")}
-              placeholder="যেমন: দাওরায়ে হাদীস / ফাজিল / অনার্স..."
-              disabled={saving}
-              className={inputCls}
-            />
-          </div>
-
-          <div>
-            <label htmlFor="pf-bio" className="text-slate-300 font-semibold block mb-1">
-              সংক্ষিপ্ত বায়ো / শিক্ষকতা অভিজ্ঞতা:
-            </label>
-            <textarea
-              id="pf-bio"
-              rows={3}
-              maxLength={1000}
-              value={form.bio}
-              onChange={update("bio")}
-              placeholder="অনলাইন বা মাদ্রাসায় পাঠদানের পূর্ব অভিজ্ঞতা..."
-              disabled={saving}
-              className={`${inputCls} p-3`}
-            />
-          </div>
-
-          {error && (
-            <div role="alert" className="p-3 rounded-xl bg-rose-500/15 border border-rose-500/40 text-rose-200 text-xs font-semibold flex items-start gap-2">
-              <AlertCircle className="w-4 h-4 text-rose-400 shrink-0 mt-0.5" />
-              <span>
-                {error.message}{" "}
-                {error.login && (
-                  <Link href="/login" className="underline font-bold text-white">
-                    লগইন করুন
-                  </Link>
-                )}
-              </span>
-            </div>
-          )}
-
-          <div className="flex items-center justify-end gap-2 pt-2">
-            <button type="button" onClick={close} disabled={saving} className="px-4 py-2 rounded-xl bg-slate-800 text-slate-300 hover:text-white disabled:opacity-60">
-              বাতিল
-            </button>
-            <button
-              type="submit"
-              disabled={saving}
-              className="px-5 py-2.5 rounded-xl bg-indigo-600 text-white font-black shadow-md transition-all disabled:opacity-70 flex items-center gap-2"
-            >
-              {saving && <Loader2 className="w-4 h-4 animate-spin" />}
-              {saving ? "সংরক্ষণ হচ্ছে..." : "প্রোফাইল সেভ করুন"}
-            </button>
-          </div>
-        </form>
-      </div>
-    </div>
+    <Modal
+      title="আমার প্রোফাইল"
+      sub={[user.fullName, traineeIdOf(user), user.email].filter(Boolean).join(", ")}
+      onClose={close}
+      width="max-w-xl"
+      footer={
+        <>
+          <Btn onClick={close} disabled={saving}>
+            বাতিল
+          </Btn>
+          <Btn v="p" type="submit" form="profile-form" disabled={saving}>
+            {saving ? "সংরক্ষণ হচ্ছে…" : "সংরক্ষণ করুন"}
+          </Btn>
+        </>
+      }
+    >
+      <form id="profile-form" onSubmit={handleSubmit} noValidate className="grid gap-x-4 gap-y-4 sm:grid-cols-2">
+        <FormField label="মোবাইল নম্বর" type="tel" inputMode="tel" autoComplete="tel" placeholder="01XXXXXXXXX" {...field("phone")} />
+        <FormField label="জরুরি যোগাযোগের নম্বর" type="tel" inputMode="tel" placeholder="না দিলেও চলবে" {...field("emergencyContactNumber")} />
+        <FormField label="রক্তের গ্রুপ" options={[["", "বেছে নিন"], ...BLOOD_GROUPS.map((g) => [g, g])]} {...field("bloodGroup")} />
+        <FormField label="নিজের ল্যাপটপ বা কম্পিউটার" options={[["yes", "আছে"], ["no", "নেই, সহায়তা লাগবে"]]} {...field("hasLaptop")} />
+        <FormField label="কুরআন তিলাওয়াত" className="sm:col-span-2" options={choices(QURAN_SKILLS, user.quranSkill, form.quranSkill)} {...field("quranSkill")} />
+        <FormField label="ইংরেজিতে কথা বলা" className="sm:col-span-2" options={choices(ENGLISH_SKILLS, user.englishSkill, form.englishSkill)} {...field("englishSkill")} />
+        <FormField label="শিক্ষাগত যোগ্যতা" className="sm:col-span-2" maxLength={120} placeholder="যেমন: দাওরায়ে হাদীস, ফাজিল, অনার্স" {...field("education")} />
+        <FormField label="পড়ানোর অভিজ্ঞতা" className="sm:col-span-2" rows={3} maxLength={1000} placeholder="অনলাইনে বা মাদ্রাসায় কোথায়, কত দিন পড়িয়েছেন" {...field("bio")} />
+        {error && (
+          <Note tone="r" icon={AlertCircle} role="alert" className="sm:col-span-2">
+            {error.message}{" "}
+            {error.login && (
+              <Link href="/login" className="font-semibold underline">
+                লগইন করুন
+              </Link>
+            )}
+          </Note>
+        )}
+      </form>
+    </Modal>
   );
 }

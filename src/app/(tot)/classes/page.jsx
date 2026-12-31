@@ -14,8 +14,11 @@ export default async function ClassesPage() {
   const { data, error } = await loadTraineeDashboard();
   if (!data) return <TraineeLoadError error={error} retryHref="/classes" />;
 
+  const now = new Date().getTime();
+
   return (
     <ClassesClient
+      now={now}
       courses={data.courses}
       notices={data.notices}
       paid={data.paid}

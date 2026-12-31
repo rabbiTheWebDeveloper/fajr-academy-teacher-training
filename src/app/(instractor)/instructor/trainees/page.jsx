@@ -1,5 +1,6 @@
+import { getInstructorStats } from "@/service/instructor-service";
 import TraineesClient from "./TraineesClient";
-import { DB_ERROR_MESSAGE, loadTraineesPage, requireInstructorPage } from "../../_shared/server";
+import { DB_ERROR_MESSAGE, loadTraineesPage, loadUngraded, requireInstructorPage } from "../../_shared/server";
 
 export const metadata = {
   title: "ট্রেইনি শিক্ষক ডিরেক্টরি | ইনস্ট্রাক্টর পোর্টাল",
@@ -12,14 +13,17 @@ export default async function TraineesPage() {
   await requireInstructorPage("/instructor/trainees");
 
   let initialData = null;
+  let counts = null;
   let loadError = null;
   try {
     // First page only — further pages, filters and search go through GET /api/instructor/trainees.
-    initialData = await loadTraineesPage({ page: 1, limit: PAGE_SIZE });
+    const [first, stats, waiting] = await Promise.all([loadTraineesPage({ page: 1, limit: PAGE_SIZE }), getInstructorStats(), loadUngraded()]);
+    initialData = first;
+    counts = { total: stats.totalTrainees, men: stats.menCount, women: stats.womenCount, waiting: waiting.length };
   } catch (error) {
     console.error("Error fetching trainees:", error?.message || error);
     loadError = DB_ERROR_MESSAGE;
   }
 
-  return <TraineesClient initialData={initialData} pageSize={PAGE_SIZE} loadError={loadError} />;
+  return <TraineesClient initialData={initialData} counts={counts} pageSize={PAGE_SIZE} loadError={loadError} />;
 }

@@ -1,17 +1,16 @@
-'use client';
+"use client";
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { LayoutDashboard, BookOpen, Video, Receipt, Award } from "lucide-react";
+import { Award, BookOpen, House, Receipt, Video } from "lucide-react";
 
 /**
- * The trainee portal has exactly five places to be, so navigation is always visible:
- * a pill row in the header on desktop and an app-style tab bar at the bottom on
- * phones / tablets (one thumb away, no hidden drawer).
+ * The trainee portal has exactly five places to be, so navigation is always visible: a row in the
+ * header on desktop and a tab bar at the bottom on phones and tablets (no hidden drawer).
  */
 const NAV_ITEMS = [
-  { label: "ড্যাশবোর্ড", short: "হোম", href: "/dashboard", icon: LayoutDashboard },
-  { label: "লাইভ ক্লাস", short: "ক্লাস", href: "/classes", icon: Video },
+  { label: "হোম", short: "হোম", href: "/dashboard", icon: House },
+  { label: "ক্লাস", short: "ক্লাস", href: "/classes", icon: Video },
   { label: "স্টাডি বুকস", short: "বই", href: "/materials", icon: BookOpen },
   { label: "ফলাফল ও সনদ", short: "ফলাফল", href: "/results", icon: Award },
   { label: "পেমেন্ট", short: "পেমেন্ট", href: "/payments", icon: Receipt },
@@ -19,15 +18,10 @@ const NAV_ITEMS = [
 
 const isActive = (pathname, href) => pathname === href || pathname.startsWith(`${href}/`);
 
-/** Desktop: pill navigation inside the header. */
 export default function TOTNavClient() {
   const pathname = usePathname() || "";
-
   return (
-    <nav
-      aria-label="প্রধান মেনু"
-      className="hidden lg:flex items-center gap-1 rounded-full border border-slate-800 bg-slate-900/60 p-1"
-    >
+    <nav aria-label="প্রধান মেনু" className="flex h-full items-stretch gap-1 max-lg:hidden">
       {NAV_ITEMS.map(({ href, label, icon: Icon }) => {
         const active = isActive(pathname, href);
         return (
@@ -35,11 +29,11 @@ export default function TOTNavClient() {
             key={href}
             href={href}
             aria-current={active ? "page" : undefined}
-            className={`flex items-center gap-1.5 whitespace-nowrap rounded-full px-3 py-2 text-xs xl:px-4 xl:text-[13px] font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-400 ${
-              active ? "bg-indigo-600 text-white shadow-md shadow-indigo-900/30" : "text-slate-300 hover:bg-slate-800 hover:text-white"
+            className={`flex items-center gap-2 whitespace-nowrap border-b-[3px] px-3.5 pt-[3px] ${
+              active ? "border-brand font-semibold text-brand" : "border-transparent font-medium text-ink-2 hover:text-ink"
             }`}
           >
-            <Icon className={`h-4 w-4 ${active ? "text-white" : "text-indigo-300"}`} />
+            <Icon aria-hidden className="size-[18px]" />
             {label}
           </Link>
         );
@@ -51,13 +45,8 @@ export default function TOTNavClient() {
 /** Phones / tablets: fixed bottom tab bar. The layout reserves space for it. */
 export function TOTBottomNav() {
   const pathname = usePathname() || "";
-
   return (
-    <nav
-      aria-label="প্রধান মেনু"
-      className="no-print fixed inset-x-0 bottom-0 z-40 border-t border-slate-800 bg-slate-950/95 backdrop-blur-xl lg:hidden"
-      style={{ paddingBottom: "env(safe-area-inset-bottom, 0px)" }}
-    >
+    <nav aria-label="প্রধান মেনু" className="fixed inset-x-0 bottom-0 z-40 border-t border-line bg-surface pb-[env(safe-area-inset-bottom,0px)] lg:hidden print:hidden">
       <ul className="mx-auto grid max-w-xl grid-cols-5">
         {NAV_ITEMS.map(({ href, short, label, icon: Icon }) => {
           const active = isActive(pathname, href);
@@ -67,14 +56,9 @@ export function TOTBottomNav() {
                 href={href}
                 aria-label={label}
                 aria-current={active ? "page" : undefined}
-                className={`relative flex h-16 flex-col items-center justify-center gap-1 text-[11px] font-semibold transition-colors active:bg-slate-900 focus-visible:outline-none focus-visible:bg-slate-900 ${
-                  active ? "text-indigo-300" : "text-slate-400"
-                }`}
+                className={`flex h-16 flex-col items-center justify-center gap-1 text-[0.8125rem] active:bg-sunk ${active ? "font-semibold text-brand" : "font-medium text-ink-2"}`}
               >
-                {active && <span className="absolute inset-x-5 top-0 h-0.5 rounded-full bg-indigo-400" />}
-                <span className={`flex h-7 w-12 items-center justify-center rounded-full ${active ? "bg-indigo-500/20" : ""}`}>
-                  <Icon className="h-5 w-5" />
-                </span>
+                <Icon aria-hidden className="size-[22px]" />
                 {short}
               </Link>
             </li>

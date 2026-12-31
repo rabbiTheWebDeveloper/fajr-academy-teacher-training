@@ -1,9 +1,10 @@
-'use client';
+"use client";
 
-import React, { useState } from "react";
-import Link from "next/link";
-import { AlertCircle, ArrowLeft, ArrowRight, KeyRound, Mail, MailCheck } from "lucide-react";
-import { Alert, AuthCard, Field, SubmitButton, SUPPORT_URL } from "./AuthUI";
+import { useState } from "react";
+import { AlertCircle, MailCheck } from "lucide-react";
+import FormField from "@/components/panel/FormField";
+import { Btn, bn } from "@/components/kit";
+import { Alert, AuthPage, SubmitButton, SUPPORT_URL } from "./AuthUI";
 
 export default function ForgotPasswordForm() {
   const [identifier, setIdentifier] = useState("");
@@ -25,68 +26,42 @@ export default function ForgotPasswordForm() {
       if (res.ok && data.success) {
         setSent({ maskedEmail: data.maskedEmail || "", minutes: data.expiresInMinutes || 30 });
       } else {
-        setErrorMsg(data.message || "অনুরোধটি সম্পন্ন করা যায়নি। অনুগ্রহ করে আবার চেষ্টা করুন।");
+        setErrorMsg(data.message || "লিংক পাঠানো যায়নি। আবার চেষ্টা করুন।");
       }
     } catch {
-      setErrorMsg("নেটওয়ার্ক সংযোগ ত্রুটি। দয়া করে আপনার ইন্টারনেট চেক করে আবার চেষ্টা করুন।");
+      setErrorMsg("সার্ভারের সাথে সংযোগ করা যায়নি। ইন্টারনেট দেখে আবার চেষ্টা করুন।");
     } finally {
       setLoading(false);
     }
   };
 
-  const backToLogin = (
-    <Link
-      href="/login"
-      className="mt-6 flex items-center justify-center gap-1.5 text-xs font-bold text-slate-300 hover:text-white transition-colors"
-    >
-      <ArrowLeft className="h-3.5 w-3.5" /> লগইন পেজে ফিরে যান
-    </Link>
-  );
-
   if (sent) {
     return (
-      <AuthCard
-        icon={MailCheck}
-        title="ইমেইল চেক করুন"
-        subtitle="পাসওয়ার্ড রিসেট করার লিংক আপনার অ্যাকাউন্টের ইমেইলে পাঠানো হয়েছে।"
-      >
-        <div className="rounded-2xl border border-white/10 bg-white/[0.04] p-4 text-center">
-          {sent.maskedEmail ? (
-            <p className="text-sm font-bold text-amber-300 break-all" dir="ltr">
-              {sent.maskedEmail}
-            </p>
-          ) : null}
-          <p className="mt-2 text-xs text-slate-300 leading-relaxed">
-            ইমেইলের লিংকে ক্লিক করে নতুন পাসওয়ার্ড সেট করুন। লিংকটি {sent.minutes} মিনিট পর্যন্ত কার্যকর থাকবে।
-            ইনবক্সে না পেলে Spam / Promotions ফোল্ডার দেখুন।
-          </p>
+      <AuthPage back title="ইমেইল দেখুন" subtitle="পাসওয়ার্ড বদলানোর লিংক পাঠানো হয়েছে।">
+        <div className="k-note b">
+          <MailCheck aria-hidden />
+          <div className="min-w-0 flex-1">
+            {sent.maskedEmail && (
+              <b dir="ltr" className="block font-semibold wrap-anywhere">
+                {sent.maskedEmail}
+              </b>
+            )}
+            লিংকটি {bn(sent.minutes)} মিনিট কাজ করবে। ইনবক্সে না পেলে Spam বা Promotions ফোল্ডার দেখুন।
+          </div>
         </div>
-
-        <button
-          type="button"
-          onClick={() => setSent(null)}
-          className="mt-4 w-full rounded-xl border border-white/10 bg-white/5 py-3 text-xs font-bold text-slate-200 transition-colors hover:bg-white/10 cursor-pointer"
-        >
-          ইমেইল পাননি? আবার চেষ্টা করুন
-        </button>
-
-        {backToLogin}
-      </AuthCard>
+        <Btn onClick={() => setSent(null)} className="mt-4 w-full">
+          ইমেইল পাননি? আবার পাঠান
+        </Btn>
+      </AuthPage>
     );
   }
 
   return (
-    <AuthCard
-      icon={KeyRound}
-      title="পাসওয়ার্ড ভুলে গেছেন?"
-      subtitle="আপনার অ্যাকাউন্টের ইমেইল অথবা মোবাইল নম্বর দিন — আমরা ইমেইলে একটি রিসেট লিংক পাঠিয়ে দেব।"
-    >
-      {errorMsg ? <Alert icon={AlertCircle}>{errorMsg}</Alert> : null}
-
+    <AuthPage back title="পাসওয়ার্ড ভুলে গেছেন?" subtitle="ইমেইল বা মোবাইল নম্বর দিন। আপনার ইমেইলে রিসেট লিংক যাবে।">
+      {errorMsg && <Alert icon={AlertCircle}>{errorMsg}</Alert>}
       <form onSubmit={handleSubmit} className="space-y-4">
-        <Field
-          label="ইমেইল অথবা মোবাইল নম্বর"
-          icon={Mail}
+        <FormField
+          label="ইমেইল বা মোবাইল নম্বর"
           type="text"
           name="identifier"
           autoComplete="username"
@@ -95,23 +70,19 @@ export default function ForgotPasswordForm() {
           autoFocus
           required
           value={identifier}
-          onChange={(e) => setIdentifier(e.target.value)}
-          placeholder="017xxxxxxxx বা you@example.com"
+          onChange={setIdentifier}
+          placeholder="017XXXXXXXX"
         />
-
-        <SubmitButton loading={loading} loadingText="পাঠানো হচ্ছে...">
-          রিসেট লিংক পাঠান <ArrowRight className="h-4 w-4 stroke-[2.5]" />
+        <SubmitButton loading={loading} loadingText="পাঠানো হচ্ছে…">
+          রিসেট লিংক পাঠান
         </SubmitButton>
       </form>
-
-      <p className="mt-5 text-center text-[11px] text-slate-400 leading-relaxed">
-        ইমেইলে প্রবেশাধিকার নেই?{" "}
-        <a href={SUPPORT_URL} target="_blank" rel="noopener noreferrer" className="font-bold text-amber-400 hover:underline">
-          সাপোর্ট হেল্পলাইনে যোগাযোগ করুন
+      <p className="mt-5 text-ink-2">
+        ইমেইলে ঢুকতে পারছেন না?{" "}
+        <a href={SUPPORT_URL} target="_blank" rel="noopener noreferrer" className="font-semibold text-brand hover:underline">
+          হেল্পলাইনে জানান
         </a>
       </p>
-
-      {backToLogin}
-    </AuthCard>
+    </AuthPage>
   );
 }
